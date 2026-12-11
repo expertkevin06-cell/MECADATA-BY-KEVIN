@@ -1,0 +1,19 @@
+{
+  "id": "/mecadata-by-kevin",
+  "name": "MECADATA-BY-KEVIN",
+  "short_name": "MECADATA",
+  "description": "Base technique automobile : motorisations réelles, pannes connues, rappels, TSB et plans d'entretien jusqu'à 200 000 km.",
+  "lang": "fr-FR",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07090F",
+  "theme_color": "#07090F",
+  "categories": ["productivity", "utilities", "business"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
