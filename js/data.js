@@ -1,6 +1,7 @@
-/* MECADATA-BY-KEVIN — base technique v3 : AFFECTATION STRICTE PAR MODÈLE.
+/* MECADATA-BY-KEVIN — base technique v4 : AFFECTATION STRICTE PAR MODÈLE.
+   CORRECTIF v4 : helper tableau A() déclaré (ReferenceError corrigé).
    Format modèle : nom^an0^an1^segment^phase^énergies[^familles autorisées]
-   énergies : e essence · d diesel · h hybride · p hybride rechargeable · b électrique · g GPL
+   énergies : e essence · d diesel · h hybride · p rechargeable · b électrique · g GPL
    Règles de génération (toutes obligatoires) :
      1. famille autorisée pour la marque (liste explicite, jamais "*")
      2. énergie de la famille ∈ énergies déclarées du modèle
@@ -8,11 +9,17 @@
      4. segment compatible
      5. intersection NON VIDE des années famille × années modèle
      6. alias par marque → code et appellation commerciale réels (HDi / TDCi…)
-   Auto-contrôle final : suppression de toute motorisation hors énergies/familles,
+   Auto-contrôle final : suppression de toute motorisation non conforme,
    re-périmétrage des pannes et TSB par énergie, registre MD_RAW.allow. */
 "use strict";
 (function () {
   var SEGS = ["Citadine", "Micro", "Compacte", "SUV urbain", "SUV compact", "Berline", "Break", "Ludospace", "Utilitaire", "Coupé", "Roadster", "Sportive", "Monospace", "Pick-up"];
+
+  function A(v) { return Array.isArray(v) ? v : []; }
+  function nk(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
+  function slug(s) { var k = nk(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); return k || "x"; }
+  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+  function txt(v, d) { var s = String(v == null ? "" : v).trim(); return s || d; }
 
   var BR = [
     ["renault","Renault","France","Renault Group","france"],["dacia","Dacia","Roumanie","Renault Group","france"],
@@ -486,13 +493,8 @@
     ["Pompe à chaleur", 480], ["Câble T2", 60], ["Suspension pneumatique", 620], ["poussoirs", 1900]
   ];
 
-  function nk(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
-  function slug(s) { var k = nk(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); return k || "x"; }
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function txt(v, d) { var s = String(v == null ? "" : v).trim(); return s || d; }
-
-  /* ── modèles : lecture du type d'énergie et des familles autorisées ── */
-  var models = [], md = {}, MFUEL = {}, MFAM = {};
+  /* ── modèles : énergies + familles autorisées ── */
+  var models = [], md = {}, MFUEL = {}, MFAMS = {};
   BR.forEach(function (b) {
     var bid = b[0];
     md[bid] = [];
@@ -515,7 +517,7 @@
       md[bid].push([name, y0, y1, seg, ph]);
       models.push({ id: id, b: bid, n: name, y: [y0, y1], seg: seg, phase: ph, fuels: fuels, fams: fams });
       MFUEL[id] = fuels;
-      MFAM[id] = fams;
+      MFAMS[id] = fams;
     });
   });
 
@@ -547,7 +549,6 @@
     brands.forEach(function (b) { if (!ALLOW[b]) { ALLOW[b] = {}; } ALLOW[b][code] = 1; });
   });
 
-  /* repli neutre par énergie, uniquement si aucune famille réelle ne convient */
   var NEUT = {
     e: { code: "NE16E", fuel: "e", cyl: 1598, label: "1.6 essence", vars: [[110, 150], [130, 160]], gb: "BVM6" },
     d: { code: "NE20D", fuel: "d", cyl: 1998, label: "2.0 diesel", vars: [[140, 320]], gb: "BVM6" },
@@ -557,7 +558,6 @@
     g: { code: "NEGPL", fuel: "g", cyl: 999, label: "GPL", vars: [[100, 170]], gb: "BVM6" }
   };
 
-  /* ── génération stricte ── */
   function famAllowed(Fc, m) {
     if (Fc.brands.indexOf(nk(m.b)) < 0) { return false; }
     if (m.fuels.indexOf(Fc.fuel) < 0) { return false; }
@@ -603,7 +603,7 @@
     me[m.id] = out.slice(0, 12);
   });
 
-  /* ── auto-contrôle : aucune motorisation hors énergies / familles / années ── */
+  /* ── auto-contrôle strict ── */
   var stripped = 0, fixedYears = 0;
   models.forEach(function (m) {
     var list = A(me[m.id]);
@@ -624,7 +624,7 @@
     }
   });
 
-  /* ── pannes et TSB : re-périmétrage par énergie ── */
+  /* ── pannes / TSB : re-périmétrage par énergie ── */
   function faultFuels(list) {
     var set = {}, any = false;
     A(list).forEach(function (c) {
@@ -687,8 +687,9 @@
 
   window.MD_RAW = {
     br: BR, md: md, me: me, ft: ft, ts: ts, svc: svc, segs: SEGS, forfaits: FORFAITS,
-    allow: ALLOW, famFuel: FAMFUEL, modelFuel: MFUEL, modelFam: MFAM, modelSpec: MF
+    allow: ALLOW, famFuel: FAMFUEL, modelFuel: MFUEL, modelFam: MFAMS, modelSpec: MF
   };
   window.MD_STRICT = { allow: ALLOW, famFuel: FAMFUEL, modelSpec: MF, stripped: stripped, fixedYears: fixedYears, scopeDropped: scopeDropped, famCount: fams.length };
+  window.__S = window.__S || {};
   window.__S.data = true;
 })();
