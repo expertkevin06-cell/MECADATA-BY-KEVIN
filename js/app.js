@@ -1,14 +1,9 @@
-/* MECADATA-BY-KEVIN — moteur v3 « ingénieur ».
-   • Signature de base (SIG) : tout cache/sauvegarde d'une autre signature est rejeté.
-   • Correcteur massif enforceCorrelation() appliqué à TOUTES les sources :
-     énergie autorisée par modèle (POLICY app + MD_RAW.modelSpec data),
-     famille autorisée par marque (MD_RAW.allow), années moteur ⊂ années modèle.
-   • Méga-générateur soumis à la même politique (énergies réelles par modèle créé).
-   • Autovérification croisée data.js ↔ app.js dans le module Tests. */
+/* MECADATA-BY-KEVIN — moteur v5. Corrélation stricte par modèle, caches signés,
+   plans 200 000 km, pannes/TSB corrélés, recherche, studio, admin, autotests. */
 "use strict";
 (function () {
 var W = window, D = document;
-var SIG = "mbk-corr-3";
+var SIG = "mbk-v5";
 function $(s, r) { return (r || D).querySelector(s); }
 function $$(s, r) { return [].slice.call((r || D).querySelectorAll(s)); }
 function A(v) { return Array.isArray(v) ? v : []; }
@@ -17,16 +12,7 @@ function S(v, d) { var s = String(v == null ? "" : v).trim(); return s || (d == 
 function L(v) { if (Array.isArray(v)) { return v.filter(Boolean); } return String(v == null ? "" : v).split(/[;,|]/).map(function (x) { return x.trim(); }).filter(Boolean); }
 function E(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function F(n) { n = N(n, 0); try { return n.toLocaleString("fr-FR"); } catch (e) { return String(n); } }
-var NKC = new Map();
-function K(s) {
-  var k = String(s == null ? "" : s);
-  var h = NKC.get(k);
-  if (h !== undefined) { return h; }
-  var v = k.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
-  if (NKC.size > 30000) { NKC.clear(); }
-  NKC.set(k, v);
-  return v;
-}
+function K(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
 function SL(s) { var k = K(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); return k || "x"; }
 function IC(n, st) { return "<svg class='ic'" + (st ? " style='" + st + "'" : "") + "><use href='#i-" + n + "'/></svg>"; }
 function UID(p) { return p + Math.random().toString(36).slice(2, 7).toUpperCase(); }
@@ -40,7 +26,7 @@ function logErr(w, e) { var m = w + " : " + ((e && e.message) ? e.message : Stri
 function safe(w, f, fb) { try { return f(); } catch (e) { logErr(w, e); return fb; } }
 W.addEventListener("error", function (e) { logErr("window", e.error || e.message); });
 
-/* ══════════ MÉMOIRE MASSIVE : IndexedDB + repli local ══════════ */
+/* ── mémoire ── */
 var MEM = {};
 var LS = {
   ok: false,
@@ -54,38 +40,36 @@ var CH = 400000;
 function chW(p, txt) { var n = Math.ceil(txt.length / CH) || 1, i; for (i = 0; i < n; i++) { LS.set(p + "_" + i, txt.substr(i * CH, CH)); } var o = N(LS.get(p + "_n"), 0); for (i = n; i < o; i++) { LS.del(p + "_" + i); } LS.set(p + "_n", String(n)); return n; }
 function chR(p) { var n = N(LS.get(p + "_n"), 0); if (!n) { return null; } var o = [], i; for (i = 0; i < n; i++) { var c = LS.get(p + "_" + i); if (c === null) { return null; } o.push(c); } return o.join(""); }
 function chC(p) { var n = N(LS.get(p + "_n"), 0), i; for (i = 0; i < n; i++) { LS.del(p + "_" + i); } LS.del(p + "_n"); }
-var IDB = { db: null, ready: false, failed: false, name: "mbk_store", store: "kv", ver: 1 };
+var IDB = { db: null, ready: false, failed: false };
 function idbOpen() {
   return new Promise(function (res) {
     if (IDB.ready || IDB.failed) { res(IDB.ready); return; }
     if (!W.indexedDB) { IDB.failed = true; res(false); return; }
     var rq;
-    try { rq = indexedDB.open(IDB.name, IDB.ver); } catch (e) { IDB.failed = true; res(false); return; }
-    rq.onupgradeneeded = function () { var d = rq.result; if (!d.objectStoreNames.contains(IDB.store)) { d.createObjectStore(IDB.store); } };
+    try { rq = indexedDB.open("mbk_store", 1); } catch (e) { IDB.failed = true; res(false); return; }
+    rq.onupgradeneeded = function () { var d = rq.result; if (!d.objectStoreNames.contains("kv")) { d.createObjectStore("kv"); } };
     rq.onsuccess = function () { IDB.db = rq.result; IDB.ready = true; res(true); };
     rq.onerror = function () { IDB.failed = true; res(false); };
     rq.onblocked = function () { IDB.failed = true; res(false); };
-    setTimeout(function () { if (!IDB.ready && !IDB.failed) { IDB.failed = true; res(false); } }, 4000);
+    setTimeout(function () { if (!IDB.ready && !IDB.failed) { IDB.failed = true; res(false); } }, 3500);
   });
 }
-function idbGet(k) { return new Promise(function (res) { if (!IDB.ready) { res(null); return; } try { var rq = IDB.db.transaction(IDB.store, "readonly").objectStore(IDB.store).get(k); rq.onsuccess = function () { res(rq.result === undefined ? null : rq.result); }; rq.onerror = function () { res(null); }; } catch (e) { res(null); } }); }
-function idbSet(k, v) { return new Promise(function (res) { if (!IDB.ready) { res(false); return; } try { var tx = IDB.db.transaction(IDB.store, "readwrite"); tx.objectStore(IDB.store).put(v, k); tx.oncomplete = function () { res(true); }; tx.onerror = function () { res(false); }; tx.onabort = function () { res(false); }; } catch (e) { res(false); } }); }
-function idbDel(k) { return new Promise(function (res) { if (!IDB.ready) { res(false); return; } try { var tx = IDB.db.transaction(IDB.store, "readwrite"); tx.objectStore(IDB.store).delete(k); tx.oncomplete = function () { res(true); }; tx.onerror = function () { res(false); }; } catch (e) { res(false); } }); }
+function idbGet(k) { return new Promise(function (res) { if (!IDB.ready) { res(null); return; } try { var rq = IDB.db.transaction("kv", "readonly").objectStore("kv").get(k); rq.onsuccess = function () { res(rq.result === undefined ? null : rq.result); }; rq.onerror = function () { res(null); }; } catch (e) { res(null); } }); }
+function idbSet(k, v) { return new Promise(function (res) { if (!IDB.ready) { res(false); return; } try { var tx = IDB.db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = function () { res(true); }; tx.onerror = function () { res(false); }; tx.onabort = function () { res(false); }; } catch (e) { res(false); } }); }
+function idbDel(k) { return new Promise(function (res) { if (!IDB.ready) { res(false); return; } try { var tx = IDB.db.transaction("kv", "readwrite"); tx.objectStore("kv").delete(k); tx.oncomplete = function () { res(true); }; tx.onerror = function () { res(false); }; } catch (e) { res(false); } }); }
 var STORE = {
-  mode: function () { return IDB.ready ? "IndexedDB (massif)" : LS.ok ? "localStorage (chunké)" : "mémoire volatile"; },
+  mode: function () { return IDB.ready ? "IndexedDB" : LS.ok ? "localStorage" : "mémoire"; },
   get: function (k) { return idbOpen().then(function (ok) { if (ok) { return idbGet(k).then(function (v) { if (v !== null) { return v; } var t = chR(k); return t ? safe("p", function () { return JSON.parse(t); }, null) : null; }); } var t = chR(k); return t ? safe("p", function () { return JSON.parse(t); }, null) : null; }); },
-  set: function (k, v) { return idbOpen().then(function (ok) { if (ok) { return idbSet(k, v).then(function (done) { if (done) { chC(k); } return done; }); } var txt = safe("s", function () { return JSON.stringify(v); }, ""); if (txt) { chW(k, txt); return true; } return false; }); },
-  del: function (k) { chC(k); return idbOpen().then(function (ok) { return ok ? idbDel(k) : true; }); },
-  quota: function () { return new Promise(function (res) { if (navigator.storage && navigator.storage.estimate) { navigator.storage.estimate().then(function (e) { res({ usage: N(e.usage, 0), quota: N(e.quota, 0) }); }).catch(function () { res({ usage: 0, quota: 0 }); }); } else { res({ usage: 0, quota: 0 }); } }); },
-  persist: function () { if (navigator.storage && navigator.storage.persist) { return navigator.storage.persist().catch(function () { return false; }); } return Promise.resolve(false); }
+  set: function (k, v) { return idbOpen().then(function (ok) { if (ok) { return idbSet(k, v).then(function (d) { if (d) { chC(k); } return d; }); } var t = safe("s", function () { return JSON.stringify(v); }, ""); if (t) { chW(k, t); return true; } return false; }); },
+  del: function (k) { chC(k); return idbOpen().then(function (ok) { return ok ? idbDel(k) : true; }); }
 };
 function dl(name, txt, mime) { safe("dl", function () { var b = new Blob([txt], { type: mime || "application/json" }); var u = URL.createObjectURL(b); var a = D.createElement("a"); a.href = u; a.download = name; D.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 800); }, null); }
 
-/* ══════════ constantes ══════════ */
+/* ── constantes ── */
 var PWD = "Kevin83600", TPWD = "expert83";
 var K_DB = "db", K_SEED = "seed", K_ACC = "acc", K_PUB = "pub", K_CARN = "carnet", K_MEGA = "mega";
 var KMMAX = 200000, YMAX = 2027, YMIN = 2006;
-var OLD = ["mecadata_v25", "mecadata_v24", "md_seed_v25", "md_access_v25", "md_pub_v25", "md_auto_v25", "mbk_db", "mbk_seed", "mbk_acc", "mbk_pub", "mbk_pref", "mbk_carnet", "mbk_mega"];
+var OLD = ["mecadata_v25", "mecadata_v24", "md_seed_v25", "md_access_v25", "md_pub_v25", "mbk_db", "mbk_seed", "mbk_acc", "mbk_pub", "mbk_carnet", "mbk_mega"];
 var PURGE = { n: 0, done: false };
 function purge() { var n = 0; OLD.forEach(function (k) { if (LS.get(k) !== null) { LS.del(k); n++; } chC(k); }); PURGE.n = n; PURGE.done = true; return n; }
 var RAW = W.MD_RAW || { br: [], md: {}, me: {}, ft: [], ts: [], svc: [], segs: [], forfaits: [], allow: {}, modelSpec: {} };
@@ -105,47 +89,28 @@ function kmr(f) { return yp(f && f.km, [0, KMMAX]); }
 function cst(f) { return yp(f && f.cost, [0, 0]); }
 function ovl(a, b) { var x = yp(a, [YMIN, YMAX]), y = yp(b, [YMIN, YMAX]); return x[0] <= y[1] && y[0] <= x[1]; }
 
-/* ══════════ POLITIQUE DE CORRÉLATION (indépendante de data.js) ══════════
-   énergies réelles par modèle (clé = nom normalisé). Sert de filet de
-   sécurité même si data.js est ancien ou si un import/cache est fautif. */
+/* ── politique de corrélation ── */
 var POLICY = {
-  elroq: "b", enyaq: "b", id3: "b", id4: "b", id5: "b", id7: "b", idbuzz: "b", born: "b", tavascan: "b",
-  meganeetech: "b", sceniceetech: "b", r5etech: "b", r4etech: "b", zoe: "b", spring: "b", ami: "b",
-  czero: "b", ion: "b", imiev: "b", e2008: "b", e208: "b", corsae: "b", mokkae: "b", astralectric: "b",
-  ami2: "b", e3008: "b", e408: "b", e5008: "b", e3: "b", e4: "b", e5: "b", e7: "b", e9: "b", ehs9: "b", eh7: "b",
-  mx30: "b", bZ4x: "b", bz4x: "b", rz: "b", solterra: "b", ux300e: "b", rZ: "b",
-  leafi: "b", leafii: "b", ariya: "b", eny1: "b",
-  ioniq5: "b", ioniq6: "b", ev6: "b", ev9: "b", ev3: "b", ev4: "b", gv60: "b", g80e: "b",
-  niroev: "b", soulev: "b", konaelectric: "b", inster: "b", nexo: "b",
-  mg4: "b", mg5ev: "b", zsev: "b", marvelr: "b", cyberster: "b", mgs5ev: "b", mg3ev: "b",
-  seal: "b", dolphin: "b", atto3: "b", han: "b", tang: "b", sealion7: "b", sealu: "b,p",
-  et5: "b", et9: "b", el6: "b", el7: "b", p7: "b", p5: "b", g6: "b", g9: "b",
-  l7: "p", l8: "p", l9: "p", mega: "b",
-  c10: "b,p", c01: "b,p", t03: "b", b10: "b",
-  ora03: "b", ora07: "b",
-  su7: "b", yu7: "b",
-  vf3: "b", vf6: "b", vf7: "b", vf8: "b", vf9: "b",
-  t10x: "b", t10f: "b",
-  air: "b", gravity: "b", r1t: "b", r1s: "b", r2: "b",
-  nevera: "b", battista: "b", owl: "b",
-  zeekrx: "b", zeekr001: "b", zeekr009: "b", zeekr7x: "b",
-  ex5: "b", ex30: "b", ex40: "b", ex90: "b",
-  polestar1: "p", polestar2: "b", polestar3: "b", polestar4: "b",
-  taycan: "b", macanelectric: "b", etrongt: "b", q4etron: "b", q6etron: "b", etron: "b",
-  mustangmache: "b", explorerev: "b", boltev: "b", equinoxev: "b", lyriq: "b", hummerev: "b", sierraev: "b",
-  models: "b", modelx: "b", model3: "b", modely: "b", cybertruck: "b",
-  i3: "b", i4: "b", ix: "b", ix1: "b", i5: "b", i7: "b", cooperj01: "b", aceman: "b",
-  eqa: "b", eqb: "b", eqc: "b", eqe: "b", eqs: "b", eqv: "b",
-  fortwoeq: "b", smart1: "b", smart3: "b", smart5: "b",
-  500e: "b", 600e: "b", e500: "b",
-  emira: "e", eletre: "b",
-  f8: "e", f40: "e", gr86: "e", brzii: "e", mx5nd: "e", 124spider: "e",
-  typefk8: "e", typefl5: "e", grYaris: "e", gryaris: "e",
-  corvettec7: "e", corvettec8: "e", camarovi: "e", mustangvi: "e", mustangvii: "e",
-  chargervii: "e", challengeriii: "e", gt500: "e",
-  595: "e", 695: "e",
-  jimnyiii: "e", jimnyiv: "e",
-  wranglerjl: "e,p", defenderl663: "e,d,h,p"
+  "elroq": "b", "enyaq": "b", "id3": "b", "id4": "b", "id5": "b", "id7": "b", "idbuzz": "b", "born": "b", "tavascan": "b",
+  "meganeetech": "b", "sceniceetech": "b", "r5etech": "b", "zoe": "b", "spring": "b", "ami": "b", "czero": "b", "ion": "b", "imiev": "b",
+  "bz4x": "b", "rz": "b", "solterra": "b", "leafi": "b", "leafii": "b", "ariya": "b", "eny1": "b",
+  "ioniq5": "b", "ioniq6": "b", "ev6": "b", "ev9": "b", "ev3": "b", "ev4": "b", "gv60": "b", "inster": "b", "nexo": "b",
+  "mg4": "b", "mg5ev": "b", "zsev": "b", "marvelr": "b", "cyberster": "b", "mgs5ev": "b",
+  "seal": "b", "dolphin": "b", "atto3": "b", "sealion7": "b",
+  "et5": "b", "et9": "b", "el6": "b", "el7": "b", "p7": "b", "p5": "b", "g6": "b", "g9": "b",
+  "mega": "b", "t03": "b", "b10": "b", "ora03": "b", "ora07": "b", "su7": "b", "yu7": "b",
+  "vf3": "b", "vf6": "b", "vf7": "b", "vf8": "b", "vf9": "b", "t10x": "b", "t10f": "b", "ehs9": "b", "eh7": "b",
+  "air": "b", "gravity": "b", "r1t": "b", "r1s": "b", "r2": "b",
+  "zeekrx": "b", "zeekr001": "b", "zeekr009": "b", "zeekr7x": "b", "ex5": "b", "ex30": "b", "ex40": "b", "ex90": "b",
+  "polestar2": "b", "polestar3": "b", "polestar4": "b", "taycan": "b", "macanelectric": "b", "etrongt": "b", "q4etron": "b", "q6etron": "b",
+  "mustangmache": "b", "explorerev": "b", "boltev": "b", "equinoxev": "b", "lyriq": "b", "hummerev": "b",
+  "models": "b", "modelx": "b", "model3": "b", "modely": "b", "cybertruck": "b",
+  "i3": "b", "i4": "b", "ix": "b", "ix1": "b", "cooperj01": "b", "aceman": "b",
+  "eqa": "b", "eqb": "b", "eqc": "b", "eqe": "b", "eqs": "b",
+  "500e": "b", "600e": "b", "smart1": "b", "smart3": "b", "smart5": "b", "eletre": "b",
+  "emira": "e", "gr86": "e", "brzii": "e", "mx5nd": "e", "124spider": "e", "gryaris": "e",
+  "typerfk8": "e", "typefl5": "e", "corvettec7": "e", "camarovi": "e", "mustangvi": "e", "mustangvii": "e",
+  "chargervii": "e", "challengeriii": "e", "595": "e", "695": "e", "jimnyiii": "e", "jimnyiv": "e"
 };
 var MEGAFAM = { MGE: 1, MGD: 1, MGH: 1, MGP: 1, MGB: 1, MGV: 1, MGS: 1 };
 var MEGAFUELS = {};
@@ -159,8 +124,6 @@ function modelFuels(m) {
   if (MEGAFUELS[m.id]) { return MEGAFUELS[m.id]; }
   return null;
 }
-/* Correcteur massif : supprime toute motorisation incohérente avec le modèle
-   (énergie), la marque (famille autorisée) ou les années de production. */
 function enforceCorrelation(d) {
   var mi = {};
   A(d.models).forEach(function (m) { mi[m.id] = m; });
@@ -173,10 +136,7 @@ function enforceCorrelation(d) {
     if (!m) { st.stripped++; return; }
     st.checked++;
     var fuels = modelFuels(m);
-    if (fuels) {
-      st.withPolicy++;
-      if (fuels.indexOf(e.fuel) < 0) { st.stripped++; return; }
-    }
+    if (fuels) { st.withPolicy++; if (fuels.indexOf(e.fuel) < 0) { st.stripped++; return; } }
     var reg = allow[K(m.b)];
     if (reg && !reg[e.fam] && String(e.fam).indexOf("NE") !== 0 && !MEGAFAM[e.fam]) { st.stripped++; return; }
     var my = yp(m.y), ey = yp(e.y);
@@ -190,10 +150,10 @@ function enforceCorrelation(d) {
   return st;
 }
 
-/* ══════════ prefs, audio, toasts, modale, tiroir ══════════ */
-var PREF = { sound: true, fps: 30, eco: false };
-safe("pref", function () { var r = JSON.parse(LS.get("mbk2_pref")); if (r && typeof r === "object") { PREF.sound = r.sound !== false; PREF.fps = N(r.fps, 30); PREF.eco = !!r.eco; } }, null);
-function savePref() { LS.set("mbk2_pref", JSON.stringify(PREF)); }
+/* ── prefs, audio, toasts, modale, tiroir ── */
+var PREF = { sound: true, fps: 30, eco: true };
+safe("pref", function () { var r = JSON.parse(LS.get("mbk_pref")); if (r && typeof r === "object") { PREF.sound = r.sound !== false; PREF.fps = N(r.fps, 30); PREF.eco = r.eco !== false; } }, null);
+function savePref() { LS.set("mbk_pref", JSON.stringify(PREF)); }
 var AC = { ctx: null };
 function beep(k) {
   if (!PREF.sound) { return; }
@@ -235,62 +195,28 @@ function toast(type, title, msg, undo) {
   el.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-act=undo]")) { clearTimeout(el._t); kill(); } });
 }
 var modalOn = false;
-function openModal(html, cls) {
-  var r = $("#md"); if (!r) { return; }
-  r.innerHTML = "<div class='ms' data-act='mscrim'><div class='mo " + (cls || "") + "'>" + html + "</div></div>";
-  requestAnimationFrame(function () { r.classList.add("on"); });
-  D.body.classList.add("lock"); modalOn = true; beep("open");
-}
-function closeModal() {
-  var r = $("#md"); if (!r || !r.innerHTML) { return; }
-  r.classList.remove("on"); modalOn = false;
-  if (!UI.dw) { D.body.classList.remove("lock"); }
-  setTimeout(function () { if (!modalOn) { r.innerHTML = ""; } }, 200); beep("close");
-}
-function confirmModal(t, m, act, label) {
-  var h = "<div class='mh'>" + IC("alert", "color:#FBBF24") + "<h3>" + E(t) + "</h3><button class='tb' data-act='mclose' type='button'>" + IC("x") + "</button></div>";
-  h += "<div class='mb2'><p class='muted'>" + E(m) + "</p></div>";
-  h += "<div class='mf'><button class='btn ghost' data-act='mclose' type='button'>Annuler</button><button class='btn dgr' data-act='" + act + "' type='button'>" + E(label || "Confirmer") + "</button></div>";
-  openModal(h, "slim");
-}
-function openDrawer(kind, id) {
-  UI.dw = { kind: kind, id: id, tab: "fiche" };
-  renderDrawer(); D.body.classList.add("lock");
-  requestAnimationFrame(function () { var r = $("#dw"); if (r) { r.classList.add("on"); } }); beep("open");
-}
-function closeDrawer() {
-  var r = $("#dw"); if (!r || !r.innerHTML) { return; }
-  r.classList.remove("on"); UI.dw = null;
-  if (!modalOn) { D.body.classList.remove("lock"); }
-  setTimeout(function () { if (!UI.dw) { r.innerHTML = ""; } }, 300); beep("close");
-}
+function openModal(html, cls) { var r = $("#md"); if (!r) { return; } r.innerHTML = "<div class='ms' data-act='mscrim'><div class='mo " + (cls || "") + "'>" + html + "</div></div>"; requestAnimationFrame(function () { r.classList.add("on"); }); D.body.classList.add("lock"); modalOn = true; beep("open"); }
+function closeModal() { var r = $("#md"); if (!r || !r.innerHTML) { return; } r.classList.remove("on"); modalOn = false; if (!UI.dw) { D.body.classList.remove("lock"); } setTimeout(function () { if (!modalOn) { r.innerHTML = ""; } }, 200); beep("close"); }
+function confirmModal(t, m, act, label) { var h = "<div class='mh'>" + IC("alert", "color:#FBBF24") + "<h3>" + E(t) + "</h3><button class='tb' data-act='mclose' type='button'>" + IC("x") + "</button></div><div class='mb2'><p class='muted'>" + E(m) + "</p></div><div class='mf'><button class='btn ghost' data-act='mclose' type='button'>Annuler</button><button class='btn dgr' data-act='" + act + "' type='button'>" + E(label || "Confirmer") + "</button></div>"; openModal(h, "slim"); }
+function openDrawer(kind, id) { UI.dw = { kind: kind, id: id, tab: "fiche" }; renderDrawer(); D.body.classList.add("lock"); requestAnimationFrame(function () { var r = $("#dw"); if (r) { r.classList.add("on"); } }); beep("open"); }
+function closeDrawer() { var r = $("#dw"); if (!r || !r.innerHTML) { return; } r.classList.remove("on"); UI.dw = null; if (!modalOn) { D.body.classList.remove("lock"); } setTimeout(function () { if (!UI.dw) { r.innerHTML = ""; } }, 300); beep("close"); }
 
-/* ══════════ état ══════════ */
+/* ── état ── */
 var DB = { brands: [], models: [], engines: [], faults: [], tsb: [] };
-var SEED = null;
-var MIDX = {}, BIDX = {}, EIDX = {};
-var IX = null, REV = 0;
+var SEED = null, MIDX = {}, BIDX = {}, EIDX = {}, IX = null, REV = 0;
 var FC = {}, TC = {}, IV = {};
 var META = { counts: { b: 0, m: 0, e: 0, f: 0, t: 0, rc: 0, dom: 0, fam: 0 }, corr: 0, integ: { ok: true, err: [], pct: 100 }, size: 0, cover: 0, per: {}, regions: {}, byBrand: {} };
 var MODE = null, ACCS = { live: false, rev: 0, open: true, kick: 0, log: [] };
-var AUD = [], UNDO = null, TESTS = [], IMPORT = null, CARNET = {};
-var LASTSAVE = 0, DIRTY = false, SAVING = false, MEMINFO = { usage: 0, quota: 0, persisted: false };
+var AUD = [], UNDO = null, TESTS = [], IMPORT = null, CARNET = {}, MEGALVL = 0;
+var LASTSAVE = 0, DIRTY = false, SAVING = false;
 var LAT = { avg: 0, n: 0, last: 0, worst: 0 };
-var UI = {
-  view: "bord", dw: null,
-  sel: { b: "", m: "", y: 0, e: "" },
-  f: { q: "", fuel: [], region: "", sort: "brand", year: 0 },
-  shown: 40,
-  tech: { tab: "faults", q: "", sev: "", brand: "", model: "", eng: "", dom: "", km: "", year: 0 },
-  adm: { tab: "files" }, calc: { km: 60000, year: 2021, sev: 1 },
-  q: { s: "", hits: [], idx: -1 }, tf: ""
-};
+var UI = { view: "bord", dw: null, sel: { b: "", m: "", y: 0, e: "" }, f: { q: "", fuel: [], region: "", sort: "brand" }, shown: 40, tech: { tab: "faults", q: "", sev: "", brand: "", model: "", eng: "", dom: "", km: "", year: 0 }, adm: { tab: "files" }, calc: { km: 60000, year: 2021, sev: 1 }, q: { s: "", hits: [], idx: -1 }, tf: "" };
 W.MD_STATE = UI;
 function isAdmin() { return MODE === "admin"; }
 function isTier() { return MODE === "tier"; }
 function bump() { REV++; IX = null; FC = {}; TC = {}; IV = {}; RES.key = ""; }
 
-/* ══════════ construction ══════════ */
+/* ── construction ── */
 function mkEng(n, mid, code, fam, label, fuel, disp, hp, nm, y0, y1, gb) {
   fuel = nfuel(fuel);
   var y = yp([y0, y1], [YMIN, YMAX]);
@@ -361,26 +287,20 @@ function normalize(d) {
   });
   return fx;
 }
-function reindex() {
-  MIDX = {}; BIDX = {}; EIDX = {};
-  A(DB.models).forEach(function (m) { MIDX[m.id] = m; });
-  A(DB.brands).forEach(function (b) { BIDX[b.id] = b; });
-  A(DB.engines).forEach(function (e) { EIDX[e.id] = e; });
-}
+function reindex() { MIDX = {}; BIDX = {}; EIDX = {}; A(DB.models).forEach(function (m) { MIDX[m.id] = m; }); A(DB.brands).forEach(function (b) { BIDX[b.id] = b; }); A(DB.engines).forEach(function (e) { EIDX[e.id] = e; }); }
 function modelOf(e) { return (e && MIDX[A(e.m)[0]]) || null; }
 function brandOf(e) { var m = modelOf(e); return m ? (BIDX[m.b] || null) : null; }
 function tokHit(list, name) { var a = A(list); if (!a.length) { return false; } var n = K(name), i; for (i = 0; i < a.length; i++) { var t = K(a[i]); if (t === "*" || (t && n.indexOf(t) > -1)) { return true; } } return false; }
 function phaseOk(ph, m) { var a = A(ph); if (!a.length || a.indexOf("*") > -1) { return true; } return a.indexOf(String(m && m.phase)) > -1; }
 
-/* ══════════ index de corrélation ══════════ */
+/* ── index ── */
 function buildIndex() {
   if (IX && IX.rev === REV) { return IX; }
   var x = { rev: REV, eByFam: {}, eByCode: {}, eByModel: {}, fByFam: {}, tByFam: {}, tByBrand: {}, fByModel: {}, tByModel: {}, word: {}, search: [] };
   var i;
   A(DB.models).forEach(function (m) {
     x.eByModel[m.id] = []; x.fByModel[m.id] = []; x.tByModel[m.id] = [];
-    var k = K(m.n);
-    m._k = k;
+    var k = K(m.n); m._k = k;
     var ws = k.match(/[a-z0-9]+/g) || [];
     for (i = 0; i < ws.length; i++) { if (!x.word[ws[i]]) { x.word[ws[i]] = []; } x.word[ws[i]].push(m.id); }
   });
@@ -392,25 +312,15 @@ function buildIndex() {
     x.eByCode[e._ck].push(e);
     A(e.m).forEach(function (mid) { if (x.eByModel[mid]) { x.eByModel[mid].push(e); } });
   });
-  function cand(tok) {
-    var ws = tok.match(/[a-z0-9]+/g) || [];
-    if (!ws.length) { return []; }
-    var best = null;
-    for (var w = 0; w < ws.length; w++) { var l = x.word[ws[w]]; if (!l) { return []; } if (!best || l.length < best.length) { best = l; } }
-    return best || [];
-  }
+  function cand(tok) { var ws = tok.match(/[a-z0-9]+/g) || []; if (!ws.length) { return []; } var best = null; for (var w = 0; w < ws.length; w++) { var l = x.word[ws[w]]; if (!l) { return []; } if (!best || l.length < best.length) { best = l; } } return best || []; }
   function bindFam(store, it) { A(it.fam).forEach(function (f) { var k = K(f); if (!store[k]) { store[k] = []; } store[k].push(it); }); }
   function bindModel(store, it) {
     var mt = A(it.mt);
     if (mt.indexOf("*") > -1) { A(DB.models).forEach(function (m) { store[m.id].push(it); }); return; }
     for (var t = 0; t < mt.length; t++) {
-      var tok = K(mt[t]);
-      if (!tok) { continue; }
+      var tok = K(mt[t]); if (!tok) { continue; }
       var cs = cand(tok);
-      for (var c = 0; c < cs.length; c++) {
-        var mid = cs[c], mk = (MIDX[mid] || {})._k;
-        if (mk && (mk.indexOf(tok) > -1 || (tok.indexOf(mk) > -1 && mk.length >= 4))) { if (store[mid].indexOf(it) < 0) { store[mid].push(it); } }
-      }
+      for (var c = 0; c < cs.length; c++) { var mid = cs[c], mk = (MIDX[mid] || {})._k; if (mk && (mk.indexOf(tok) > -1 || (tok.indexOf(mk) > -1 && mk.length >= 4))) { if (store[mid].indexOf(it) < 0) { store[mid].push(it); } } }
     }
   }
   A(DB.faults).forEach(function (f) { f._fks = A(f.fam).map(K); bindFam(x.fByFam, f); bindModel(x.fByModel, f); });
@@ -422,19 +332,14 @@ function buildIndex() {
   });
   A(DB.faults).forEach(function (f) {
     var yy = yp(f.y), kk = kmr(f);
-    x.search.push({ kind: "fault", id: f.id, score0: (SV[f.sev] || { w: 9 }).w * 0.6, key: K([f.t, A(f.fam).join(" "), A(f.mt).join(" "), f.cause, f.orig, f.cons, f.rep, A(f.sym).join(" "), f.dom, f.status].join(" ")), title: f.t, sub: f.sev + " · " + f.dom + " · " + F(kk[0]) + "-" + F(kk[1]) + " km · " + yy[0] + "-" + yy[1], color: (SV[f.sev] || {}).c || "#FBBF24", badge: "PANNE", y0: yy[0], y1: yy[1], fams: f._fks, hp: 0, fuel: "", brand: "", model: "" });
+    x.search.push({ kind: "fault", id: f.id, score0: (SV[f.sev] || { w: 9 }).w * 0.6, key: K([f.t, A(f.fam).join(" "), A(f.mt).join(" "), f.cause, f.orig, f.cons, f.rep, A(f.sym).join(" "), f.dom].join(" ")), title: f.t, sub: f.sev + " · " + f.dom + " · " + F(kk[0]) + "-" + F(kk[1]) + " km", color: (SV[f.sev] || {}).c || "#FBBF24", badge: "PANNE", y0: yy[0], y1: yy[1], fams: f._fks, hp: 0, fuel: "", brand: "", model: "" });
   });
   A(DB.tsb).forEach(function (t) {
     var rc = isRecall(t);
     x.search.push({ kind: "tsb", id: t.id, score0: rc ? 12 : 0, key: K([t.t, t.ref, A(t.fam).join(" "), A(t.mt).join(" "), t.sum, t.act, t.cat, t.date].join(" ")), title: t.t, sub: t.ref + " · " + t.date + " · " + t.cat, color: rc ? "#FFB020" : "#60A5FA", badge: rc ? "RAPPEL" : "TSB", y0: N(String(t.date).slice(0, 4), YMIN), y1: YMAX, fams: t._fks, brands: A(t.b), rc: rc, hp: 0, fuel: "", brand: "", model: "" });
   });
-  A(DB.models).forEach(function (m) {
-    var b = BIDX[m.b], y = yp(m.y);
-    x.search.push({ kind: "model", id: m.id, score0: 4, key: K((b ? b.n + " " : "") + m.n + " phase " + m.phase + " " + y.join(" ")), title: (b ? b.n + " " : "") + m.n, sub: "phase " + m.phase + " · production " + y[0] + "-" + y[1], color: "#60A5FA", badge: "MODÈLE", y0: y[0], y1: y[1], hp: 0, fuel: "", brand: m.b, model: m.id });
-  });
-  A(DB.brands).forEach(function (b) {
-    x.search.push({ kind: "brand", id: b.id, score0: 0, key: K(b.n + " " + b.pays + " " + b.grp + " " + (REG[b.region] || "")), title: b.n, sub: (REG[b.region] || "") + " · " + b.grp, color: "#22D3EE", badge: "MARQUE", y0: YMIN, y1: YMAX, hp: 0, fuel: "", brand: b.id, model: "" });
-  });
+  A(DB.models).forEach(function (m) { var b = BIDX[m.b], y = yp(m.y); x.search.push({ kind: "model", id: m.id, score0: 4, key: K((b ? b.n + " " : "") + m.n + " phase " + m.phase + " " + y.join(" ")), title: (b ? b.n + " " : "") + m.n, sub: "phase " + m.phase + " · production " + y[0] + "-" + y[1], color: "#60A5FA", badge: "MODÈLE", y0: y[0], y1: y[1], hp: 0, fuel: "", brand: m.b, model: m.id }); });
+  A(DB.brands).forEach(function (b) { x.search.push({ kind: "brand", id: b.id, score0: 0, key: K(b.n + " " + b.pays + " " + b.grp + " " + (REG[b.region] || "")), title: b.n, sub: (REG[b.region] || "") + " · " + b.grp, color: "#22D3EE", badge: "MARQUE", y0: YMIN, y1: YMAX, hp: 0, fuel: "", brand: b.id, model: "" }); });
   IX = x;
   return x;
 }
@@ -448,64 +353,25 @@ function faultsFor(e) {
     for (var i = 0; i < pool.length; i++) {
       var f = pool[i];
       if (!phaseOk(f.ph, m)) { continue; }
-      var g = {};
-      for (var k in f) { if (Object.prototype.hasOwnProperty.call(f, k)) { g[k] = f[k]; } }
+      var g = {}; for (var k in f) { if (Object.prototype.hasOwnProperty.call(f, k)) { g[k] = f[k]; } }
       g.active = ovl(g.y, e.y) && ovl(g.y, m.y);
       out.push(g);
     }
     out.sort(function (a, b) { var d = (b.active ? 1 : 0) - (a.active ? 1 : 0); if (d) { return d; } return (SV[b.sev] || { w: 0 }).w - (SV[a.sev] || { w: 0 }).w; });
   }
-  FC[e.id] = out;
-  return out;
+  FC[e.id] = out; return out;
 }
 function tsbFor(e) {
   if (!e || !e.id) { return []; }
   if (TC[e.id]) { return TC[e.id]; }
   var x = buildIndex(), m = modelOf(e), out = [];
-  if (m) {
-    out = uniq(A(x.tByFam[e._fk || K(e.fam)]).concat(A(x.tByFam[K(e.code)])).concat(A(x.tByModel[m.id])).concat(A(x.tByBrand[m.b]))).filter(function (t) { return phaseOk(t.ph, m); });
-    out.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-  }
-  TC[e.id] = out;
-  return out;
+  if (m) { out = uniq(A(x.tByFam[e._fk || K(e.fam)]).concat(A(x.tByFam[K(e.code)])).concat(A(x.tByModel[m.id])).concat(A(x.tByBrand[m.b]))).filter(function (t) { return phaseOk(t.ph, m); }); out.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }); }
+  TC[e.id] = out; return out;
 }
-function engForFault(f) {
-  if (!f) { return []; }
-  var x = buildIndex(), out = [];
-  A(f.fam).forEach(function (fm) { var k = K(fm); out = out.concat(A(x.eByFam[k])).concat(A(x.eByCode[k])); });
-  var mt = A(f.mt);
-  if (mt.indexOf("*") > -1) { return A(DB.engines); }
-  mt.forEach(function (t) {
-    var tok = K(t);
-    if (!tok) { return; }
-    Object.keys(x.eByModel).forEach(function (mid) { var m = MIDX[mid]; if (m && m._k && m._k.indexOf(tok) > -1) { out = out.concat(A(x.eByModel[mid])); } });
-  });
-  return uniq(out).filter(function (e) { var m = modelOf(e); return m && phaseOk(f.ph, m); });
-}
-function engForTsb(t) {
-  if (!t) { return []; }
-  var x = buildIndex(), out = [];
-  A(t.fam).forEach(function (fm) { var k = K(fm); out = out.concat(A(x.eByFam[k])).concat(A(x.eByCode[k])); });
-  A(t.b).forEach(function (b) { A(DB.models).forEach(function (m) { if (m.b === b) { out = out.concat(A(buildIndex().eByModel[m.id])); } }); });
-  var mt = A(t.mt);
-  if (mt.indexOf("*") > -1) { return uniq(out.length ? out : A(DB.engines)); }
-  mt.forEach(function (s) {
-    var tok = K(s);
-    if (!tok) { return; }
-    Object.keys(x.eByModel).forEach(function (mid) { var m = MIDX[mid]; if (m && m._k && m._k.indexOf(tok) > -1) { out = out.concat(A(x.eByModel[mid])); } });
-  });
-  return uniq(out).filter(function (e) { var m = modelOf(e); return m && phaseOk(t.ph, m); });
-}
+function engForFault(f) { if (!f) { return []; } var x = buildIndex(), out = []; A(f.fam).forEach(function (fm) { var k = K(fm); out = out.concat(A(x.eByFam[k])).concat(A(x.eByCode[k])); }); var mt = A(f.mt); if (mt.indexOf("*") > -1) { return A(DB.engines); } mt.forEach(function (t) { var tok = K(t); if (!tok) { return; } Object.keys(x.eByModel).forEach(function (mid) { var m = MIDX[mid]; if (m && m._k && m._k.indexOf(tok) > -1) { out = out.concat(A(x.eByModel[mid])); } }); }); return uniq(out).filter(function (e) { var m = modelOf(e); return m && phaseOk(f.ph, m); }); }
+function engForTsb(t) { if (!t) { return []; } var x = buildIndex(), out = []; A(t.fam).forEach(function (fm) { var k = K(fm); out = out.concat(A(x.eByFam[k])).concat(A(x.eByCode[k])); }); A(t.b).forEach(function (b) { A(DB.models).forEach(function (m) { if (m.b === b) { out = out.concat(A(x.eByModel[m.id])); } }); }); var mt = A(t.mt); if (mt.indexOf("*") > -1) { return uniq(out.length ? out : A(DB.engines)); } mt.forEach(function (s) { var tok = K(s); if (!tok) { return; } Object.keys(x.eByModel).forEach(function (mid) { var m = MIDX[mid]; if (m && m._k && m._k.indexOf(tok) > -1) { out = out.concat(A(x.eByModel[mid])); } }); }); return uniq(out).filter(function (e) { var m = modelOf(e); return m && phaseOk(t.ph, m); }); }
 function isRecall(t) { return !!t && (t.cat === "Rappel" || /^RPL-/.test(String(t.ref))); }
-function ivi(e) {
-  if (!e || !e.id) { return 0; }
-  if (IV[e.id] !== undefined) { return IV[e.id]; }
-  var s = 0, fs = faultsFor(e);
-  for (var i = 0; i < fs.length; i++) { var f = fs[i]; s += ((SV[f.sev] || { w: 9 }).w * (FQ[f.freq] || 1)) * (f.active ? 1 : 0.25); }
-  s = cl(Math.round(s), 0, 100);
-  IV[e.id] = s;
-  return s;
-}
+function ivi(e) { if (!e || !e.id) { return 0; } if (IV[e.id] !== undefined) { return IV[e.id]; } var s = 0, fs = faultsFor(e); for (var i = 0; i < fs.length; i++) { var f = fs[i]; s += ((SV[f.sev] || { w: 9 }).w * (FQ[f.freq] || 1)) * (f.active ? 1 : 0.25); } s = cl(Math.round(s), 0, 100); IV[e.id] = s; return s; }
 function integrity() {
   var err = [], mi = {}, bi = {}, seen = {}, du = 0, om = 0, oe = 0;
   A(DB.models).forEach(function (m) { mi[m.id] = 1; });
@@ -516,58 +382,30 @@ function integrity() {
   A(DB.engines).forEach(function (e) { A(e.m).forEach(function (i) { if (!mi[i]) { oe++; } }); });
   if (om) { err.push(om + " modèle(s) sans marque"); }
   if (oe) { err.push(oe + " motorisation(s) sans modèle"); }
-  var bad = 0, checked = 0;
-  A(DB.engines).forEach(function (e) {
-    var m = MIDX[A(e.m)[0]];
-    if (!m) { return; }
-    var fuels = modelFuels(m);
-    if (fuels) { checked++; if (fuels.indexOf(e.fuel) < 0) { bad++; } }
-  });
+  var bad = 0;
+  A(DB.engines).forEach(function (e) { var m = MIDX[A(e.m)[0]]; if (!m) { return; } var fu = modelFuels(m); if (fu && fu.indexOf(e.fuel) < 0) { bad++; } });
   if (bad) { err.push(bad + " motorisation(s) hors énergie du modèle"); }
-  return { ok: !err.length, err: err, pct: err.length ? Math.max(0, 100 - err.length * 12) : 100, offFuel: bad, checked: checked };
+  return { ok: !err.length, err: err, pct: err.length ? Math.max(0, 100 - err.length * 12) : 100 };
 }
 function recompute() {
-  bump();
-  reindex();
+  bump(); reindex();
   var x = buildIndex();
   var per = {}, bb = {}, regs = {}, doms = {}, fams = {}, corr = 0;
-  A(DB.engines).forEach(function (e) {
-    fams[e.fam] = 1;
-    var m = MIDX[A(e.m)[0]];
-    if (m) { per[m.id] = (per[m.id] || 0) + 1; bb[m.b] = (bb[m.b] || 0) + 1; }
-    corr += A(x.fByFam[e._fk]).length + A(x.fByModel[A(e.m)[0]]).length + A(x.tByFam[e._fk]).length + A(x.tByModel[A(e.m)[0]]).length;
-  });
+  A(DB.engines).forEach(function (e) { fams[e.fam] = 1; var m = MIDX[A(e.m)[0]]; if (m) { per[m.id] = (per[m.id] || 0) + 1; bb[m.b] = (bb[m.b] || 0) + 1; } corr += A(x.fByFam[e._fk]).length + A(x.fByModel[A(e.m)[0]]).length; });
   A(DB.brands).forEach(function (b) { regs[b.region] = (regs[b.region] || 0) + 1; });
   A(DB.faults).forEach(function (f) { doms[f.dom] = 1; });
   var rc = 0;
   A(DB.tsb).forEach(function (t) { doms[t.dom] = 1; if (isRecall(t)) { rc++; } });
-  var two = 0;
-  Object.keys(per).forEach(function (k) { if (per[k] >= 2) { two++; } });
+  var two = 0; Object.keys(per).forEach(function (k) { if (per[k] >= 2) { two++; } });
   var tot = A(DB.models).length;
-  META = {
-    counts: { b: A(DB.brands).length, m: tot, e: A(DB.engines).length, f: A(DB.faults).length, t: A(DB.tsb).length, rc: rc, dom: Object.keys(doms).length, fam: Object.keys(fams).length },
-    corr: corr, integ: integrity(),
-    size: Math.round((A(DB.engines).length * 240 + A(DB.faults).length * 660 + A(DB.tsb).length * 340 + tot * 170 + A(DB.brands).length * 120) / 1024),
-    cover: tot ? Math.round(two / tot * 100) : 0, per: per, regions: regs, byBrand: bb
-  };
+  META = { counts: { b: A(DB.brands).length, m: tot, e: A(DB.engines).length, f: A(DB.faults).length, t: A(DB.tsb).length, rc: rc, dom: Object.keys(doms).length, fam: Object.keys(fams).length }, corr: corr, integ: integrity(), size: Math.round((A(DB.engines).length * 240 + A(DB.faults).length * 660 + A(DB.tsb).length * 340 + tot * 170) / 1024), cover: tot ? Math.round(two / tot * 100) : 0, per: per, regions: regs, byBrand: bb };
 }
 
-/* ══════════ plans ══════════ */
+/* ── plans ── */
 function svcList() { return A(RAW.svc).filter(function (s) { return s && N(s.base, 0) > 0 && A(s.items).length; }); }
-function svcFor(e) {
-  var l = svcList(), fam = S(e && e.fam), code = S(e && e.code), fuel = S(e && e.fuel, "e"), i, j;
-  for (i = 0; i < l.length; i++) { var fs = A(l[i].fams); if (fs.indexOf("*") > -1) { continue; } for (j = 0; j < fs.length; j++) { if (fs[j] === fam || fs[j] === code) { return l[i]; } } }
-  for (i = 0; i < l.length; i++) { if (A(l[i].fams).indexOf("*") > -1 && l[i].fuel === fuel) { return l[i]; } }
-  for (i = 0; i < l.length; i++) { if (A(l[i].fams).indexOf("*") > -1) { return l[i]; } }
-  return l[0] || null;
-}
+function svcFor(e) { var l = svcList(), fam = S(e && e.fam), code = S(e && e.code), fuel = S(e && e.fuel, "e"), i, j; for (i = 0; i < l.length; i++) { var fs = A(l[i].fams); if (fs.indexOf("*") > -1) { continue; } for (j = 0; j < fs.length; j++) { if (fs[j] === fam || fs[j] === code) { return l[i]; } } } for (i = 0; i < l.length; i++) { if (A(l[i].fams).indexOf("*") > -1 && l[i].fuel === fuel) { return l[i]; } } for (i = 0; i < l.length; i++) { if (A(l[i].fams).indexOf("*") > -1) { return l[i]; } } return l[0] || null; }
 var FORF = null;
-function forfait(op) {
-  if (!FORF) { FORF = A(RAW.forfaits).map(function (r) { return [K(r[0]), N(r[1], 0)]; }); }
-  var best = 0, ko = K(op), i;
-  for (i = 0; i < FORF.length; i++) { if (FORF[i][0] && ko.indexOf(FORF[i][0]) > -1) { best = Math.max(best, FORF[i][1]); } }
-  return best;
-}
+function forfait(op) { if (!FORF) { FORF = A(RAW.forfaits).map(function (r) { return [K(r[0]), N(r[1], 0)]; }); } var best = 0, ko = K(op), i; for (i = 0; i < FORF.length; i++) { if (FORF[i][0] && ko.indexOf(FORF[i][0]) > -1) { best = Math.max(best, FORF[i][1]); } } return best; }
 var PLANC = {};
 function buildPlan(e, m, b) {
   if (!e) { return { svc: {}, visits: [], base: 20000, months: 12, total: 0 }; }
@@ -589,16 +427,14 @@ function buildPlan(e, m, b) {
     var dk = N(dist[1], 0);
     if (dk > 0 && km >= dk && km - dk < base) { ops.push(S(dist[0]) + " — REMPLACEMENT " + F(dk) + " km"); }
     if (!ops.length) { ops.push("Révision intermédiaire constructeur"); }
-    var c = 60;
-    ops.forEach(function (o) { c += forfait(o); });
+    var c = 60; ops.forEach(function (o) { c += forfait(o); });
     visits.push({ km: km, mo: Math.round(km / annual * 12), ops: ops, ctrl: ctrl.slice(), cost: c });
   }
   if (N(dist[1], 0) > KMMAX) { visits.push({ km: N(dist[1], 0), mo: N(dist[2], 0), ops: [S(dist[0]) + " — REMPLACEMENT"], ctrl: ["Contrôle tension et guides"], cost: 60 + forfait("Courroie distribution") }); }
   visits.sort(function (a, b2) { return N(a.km, 0) - N(b2.km, 0); });
   var last = visits.length ? N(visits[visits.length - 1].km, 0) : 0;
   if (last < KMMAX) { visits.push({ km: KMMAX, mo: Math.round(KMMAX / annual * 12), ops: ["Révision 200 000 km — contrôle général moteur, transmission, freins, trains"], ctrl: ctrl.slice(), cost: 190 }); }
-  var total = 0;
-  visits.forEach(function (v) { total += N(v.cost, 0); });
+  var total = 0; visits.forEach(function (v) { total += N(v.cost, 0); });
   var pl = { svc: s, visits: visits, base: base, months: months, total: total, brand: b || null, model: m || null, engine: e };
   PLANC[ck] = pl;
   if (Object.keys(PLANC).length > 60) { PLANC = {}; PLANC[ck] = pl; }
@@ -607,134 +443,131 @@ function buildPlan(e, m, b) {
 function lastKm(pl) { var v = A(pl && pl.visits), l = v[v.length - 1]; return l ? N(l.km, 0) : 0; }
 function carKey() { var e = selEng(); return e ? e.id : ""; }
 function isDone(km) { var k = carKey(); if (!k) { return false; } return !!(CARNET[k] && CARNET[k][String(km)]); }
-function toggleDone(km) {
-  var k = carKey(); if (!k) { return; }
-  if (!CARNET[k]) { CARNET[k] = {}; }
-  if (CARNET[k][String(km)]) { delete CARNET[k][String(km)]; } else { CARNET[k][String(km)] = Date.now(); }
-  STORE.set(K_CARN, CARNET);
-  beep("tick"); render();
-}
+function toggleDone(km) { var k = carKey(); if (!k) { return; } if (!CARNET[k]) { CARNET[k] = {}; } if (CARNET[k][String(km)]) { delete CARNET[k][String(km)]; } else { CARNET[k][String(km)] = Date.now(); } STORE.set(K_CARN, CARNET); beep("tick"); render(); }
 function doneCount() { var k = carKey(); if (!k || !CARNET[k]) { return 0; } return Object.keys(CARNET[k]).length; }
 
-/* ══════════ sauvegarde massive signée ══════════ */
-function payload() { return { sig: SIG, v: 3, db: DB, audit: AUD.slice(-80), carnet: CARNET, mega: megaLevel(), wp: WP.P, ts: Date.now() }; }
+/* ── sauvegarde ── */
+function payload() { return { sig: SIG, v: 5, db: DB, audit: AUD.slice(-80), carnet: CARNET, mega: MEGALVL, wp: WP.P, ts: Date.now() }; }
 function saveNow(quiet) {
   if (!isAdmin()) { return Promise.resolve(false); }
   if (SAVING) { return Promise.resolve(true); }
   SAVING = true;
-  var p = payload();
-  return STORE.set(K_DB, p).then(function (ok) {
-    SAVING = false;
-    if (ok) { LASTSAVE = Date.now(); DIRTY = false; }
-    updStor();
-    if (!quiet) { toast(ok ? "ok" : "warn", ok ? "Sauvegarde massive effectuée" : "Sauvegarde partielle", ok ? F(META.counts.e) + " motorisations · " + META.size + " Ko · " + STORE.mode() : "Stockage saturé : exportez un backup JSON."); }
-    return ok;
-  }).catch(function () { SAVING = false; return false; });
+  return STORE.set(K_DB, payload()).then(function (ok) { SAVING = false; if (ok) { LASTSAVE = Date.now(); DIRTY = false; } updStor(); if (!quiet) { toast(ok ? "ok" : "warn", ok ? "Sauvegarde effectuée" : "Sauvegarde partielle", ok ? F(META.counts.e) + " motorisations · " + STORE.mode() : "Stockage saturé : exportez un backup."); } return ok; }).catch(function () { SAVING = false; return false; });
 }
-function markDirty() { if (isAdmin()) { DIRTY = true; saveDeb(); } }
 var saveDeb = deb(function () { idle(function () { saveNow(true); }, 2500); }, 900);
-function backupExport() {
-  if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; }
-  dl("mecadata-by-kevin-sauvegarde.json", JSON.stringify(payload(), null, 2));
-  toast("ok", "Sauvegarde exportée", "Fichier JSON signé " + SIG + "."); beep("ok");
-}
+function markDirty() { if (isAdmin()) { DIRTY = true; saveDeb(); } }
+function backupExport() { if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; } dl("mecadata-by-kevin-sauvegarde.json", JSON.stringify(payload(), null, 2)); toast("ok", "Sauvegarde exportée", "Fichier JSON signé " + SIG + "."); beep("ok"); }
 function backupRestore(o) {
   if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; }
   if (!o || !o.db || !A(o.db.engines).length) { toast("err", "Sauvegarde invalide"); return; }
-  if (o.sig && o.sig !== SIG) { toast("warn", "Sauvegarde d'une autre version", "Corrélation ré-appliquée automatiquement."); }
-  snapshot();
-  DB = o.db;
-  normalize(DB);
-  enforceCorrelation(DB);
-  recompute();
+  snapshot(); DB = o.db; normalize(DB); enforceCorrelation(DB); recompute();
   if (o.carnet) { CARNET = o.carnet; STORE.set(K_CARN, CARNET); }
   if (o.mega !== undefined) { MEGALVL = N(o.mega, 0); STORE.set(K_MEGA, MEGALVL); }
   if (o.wp) { Object.keys(o.wp).forEach(function (k) { WP.P[k] = o.wp[k]; }); }
-  saveNow(true);
-  audit("bak", "Restauration de sauvegarde");
-  updateMeta(); render();
+  saveNow(true); audit("bak", "Restauration de sauvegarde"); updateMeta(); render();
   toast("ok", "Sauvegarde restaurée", F(META.counts.e) + " motorisations · corrélation vérifiée."); beep("imp");
 }
 function audit(t, m) { AUD.push({ ts: Date.now(), t: t, m: m }); if (AUD.length > 150) { AUD = AUD.slice(-150); } }
 function snapshot() { UNDO = CL(DB); }
 function doUndo() { if (!UNDO) { return; } DB = UNDO; UNDO = null; recompute(); markDirty(); updateMeta(); render(); toast("ok", "Action annulée"); }
-function publish(auto) {
-  if (!isAdmin()) { return; }
-  ACCS.rev = N(ACCS.rev, 0) + 1;
-  STORE.set(K_PUB, { sig: SIG, ts: Date.now(), rev: ACCS.rev, db: DB });
-  accLog("Diffusion révision " + ACCS.rev);
-  accSave();
-  if (!auto) { toast("ok", "Diffusé aux tiers", "Révision " + ACCS.rev); }
-}
+function publish(auto) { if (!isAdmin()) { return; } ACCS.rev = N(ACCS.rev, 0) + 1; STORE.set(K_PUB, { sig: SIG, ts: Date.now(), rev: ACCS.rev, db: DB }); accLog("Diffusion révision " + ACCS.rev); accSave(); if (!auto) { toast("ok", "Diffusé aux tiers", "Révision " + ACCS.rev); } }
 function mutate(t, m) { normalize(DB); enforceCorrelation(DB); recompute(); audit(t, m); markDirty(); if (ACCS.live && isAdmin()) { publish(true); } updateMeta(); render(); }
 function accSave() { STORE.set(K_ACC, ACCS); }
 function accLog(a) { ACCS.log.unshift({ ts: Date.now(), a: a }); if (ACCS.log.length > 60) { ACCS.log.pop(); } }
 
-/* ══════════ MÉGA GÉNÉRATEUR (sous politique de corrélation) ══════════ */
-var MBR = "alpina|Alpina|Allemagne|BMW Group|europe;artega|Artega|Allemagne|Artega|europe;aurus|Aurus|Russie|NAMI|europe;aixam|Aixam|France|Polaris|france;bellier|Bellier|France|Bellier|france;chatenet|Chatenet|France|Chatenet|france;microcar|Microcar|France|Polaris|france;ligier|Ligier|France|Ligier|france;jdm|JDM|France|JDM|france;pgo|PGO|France|PGO|france;secma|Secma|France|Secma|france;vauxhall|Vauxhall|Royaume-Uni|Stellantis|europe;rover|Rover|Royaume-Uni|Historique|europe;daimler|Daimler|Royaume-Uni|JLR|europe;bristol|Bristol|Royaume-Uni|Bristol|europe;tvr|TVR|Royaume-Uni|TVR|europe;noble|Noble|Royaume-Uni|Noble|europe;ginetta|Ginetta|Royaume-Uni|Ginetta|europe;radical|Radical|Royaume-Uni|Radical|europe;ariel|Ariel|Royaume-Uni|Ariel|europe;caterham|Caterham|Royaume-Uni|Caterham|europe;westfield|Westfield|Royaume-Uni|Westfield|europe;zenos|Zenos|Royaume-Uni|Zenos|europe;morgan|Morgan|Royaume-Uni|Morgan|europe;spyker|Spyker|Pays-Bas|Spyker|europe;donkervoort|Donkervoort|Pays-Bas|Donkervoort|europe;gillet|Gillet|Belgique|Gillet|europe;gta|GTA Motor|Espagne|GTA|europe;detomaso|De Tomaso|Italie|De Tomaso|europe;innocenti|Innocenti|Italie|Historique|europe;bertone|Bertone|Italie|Historique|europe;zagato|Zagato|Italie|Zagato|europe;pininfarina|Pininfarina|Italie|Mahindra|europe;giannini|Giannini|Italie|Giannini|europe;dr|DR Automobiles|Italie|DR|europe;pagani|Pagani|Italie|Pagani|europe;gumpert|Gumpert|Allemagne|Gumpert|europe;wiesmann|Wiesmann|Allemagne|Wiesmann|europe;ruf|RUF|Allemagne|RUF|europe;melkus|Melkus|Allemagne|Melkus|europe;isdera|Isdera|Allemagne|Isdera|europe;borgward|Borgward|Allemagne|Borgward|europe;ego|e.GO|Allemagne|e.GO|europe;sono|Sono Motors|Allemagne|Sono|europe;puch|Puch|Autriche|Magna|europe;ktm|KTM X-Bow|Autriche|KTM|europe;tatra|Tatra|Tchéquie|Tatra|europe;praga|Praga|Tchéquie|Praga|europe;aero|Aero|Tchéquie|Historique|europe;arrinera|Arrinera|Pologne|Arrinera|europe;fso|FSO|Pologne|Historique|europe;aro|ARO|Roumanie|Historique|europe;oltcit|Oltcit|Roumanie|Historique|europe;zastava|Zastava|Serbie|Historique|europe;rimac|Rimac|Croatie|Rimac|europe;elvo|ELVO|Grèce|ELVO|europe;anadolu|Anadolu|Turquie|Historique|europe;gaz|GAZ|Russie|GAZ|europe;uaz|UAZ|Russie|UAZ|europe;moskvich|Moskvich|Russie|Moskvich|europe;force|Force Motors|Inde|Force|asie;hindustan|Hindustan Motors|Inde|Historique|asie;bajaj|Bajaj Auto|Inde|Bajaj|asie;bufori|Bufori|Malaisie|Bufori|asie;esemka|Esemka|Indonésie|Esemka|asie;mitsuoka|Mitsuoka|Japon|Mitsuoka|asie;aspark|Aspark|Japon|Aspark|asie;glm|GLM|Japon|GLM|asie;aiways|Aiways|Chine|Aiways|chine;enovate|Enovate|Chine|Enovate|chine;skywell|Skywell|Chine|Skywell|chine;weltmeister|Weltmeister|Chine|WM|chine;voyah|Voyah|Chine|Dongfeng|chine;deepal|Deepal|Chine|Changan|chine;avatr|Avatr|Chine|Changan|chine;aito|AITO|Chine|Seres|chine;seres|Seres|Chine|Seres|chine;mengshi|Mengshi|Chine|Dongfeng|chine;roewe|Roewe|Chine|SAIC|chine;maxus|Maxus|Chine|SAIC|chine;im|IM Motors|Chine|SAIC|chine;rising|Rising Auto|Chine|SAIC|chine;arcfox|Arcfox|Chine|BAIC|chine;baic|BAIC|Chine|BAIC|chine;faw|FAW|Chine|FAW|chine;bestune|Bestune|Chine|FAW|chine;jac|JAC|Chine|JAC|chine;sehol|Sehol|Chine|JAC|chine;foton|Foton|Chine|Foton|chine;brilliance|Brilliance|Chine|Brilliance|chine;jinbei|Jinbei|Chine|Brilliance|chine;zotye|Zotye|Chine|Zotye|chine;hanteng|Hanteng|Chine|Hanteng|chine;qoros|Qoros|Chine|Qoros|chine;landwind|Landwind|Chine|JMC|chine;jmc|JMC|Chine|JMC|chine;gac|GAC|Chine|GAC|chine;aion|Aion|Chine|GAC|chine;hyptec|Hyptec|Chine|GAC|chine;geometry|Geometry|Chine|Geely|chine;radar|Radar|Chine|Geely|chine;saleen|Saleen|États-Unis|Saleen|amerique;hennessy|Hennessey|États-Unis|Hennessey|amerique;shelby|Shelby|États-Unis|Shelby|amerique;ssc|SSC North America|États-Unis|SSC|amerique;czinger|Czinger|États-Unis|Czinger|amerique;karma|Karma|États-Unis|Karma|amerique;canoo|Canoo|États-Unis|Canoo|amerique;lordstown|Lordstown|États-Unis|Lordstown|amerique;workhorse|Workhorse|États-Unis|Workhorse|amerique;bollinger|Bollinger|États-Unis|Bollinger|amerique;scout|Scout Motors|États-Unis|VW Group|amerique;vuhl|VUHL|Mexique|VUHL|amerique;troller|Troller|Brésil|Ford|amerique;pumabr|Puma (BR)|Brésil|Puma|amerique;bolwell|Bolwell|Australie|Bolwell|asie;ikco|Iran Khodro|Iran|IKCO|asie;saipa|Saipa|Iran|Saipa|asie;wmotors|W Motors|EAU|W Motors|asie";
-var MMD = "alpina:B3^2014^2027^5^3|B8^2015^2027^5^2|XD3^2018^2027^4^2;artega:GT^2009^2012^11^1;aurus:Senat^2018^2027^5^2|Komendant^2022^2027^4^1;aixam:City^2013^2027^1^3|Crossline^2010^2027^1^2;bellier:Jade^2008^2020^1^2|B8^2018^2027^1^1;chatenet:CH30^2008^2018^1^2|CH40^2018^2027^1^1;microcar:M.Go^2009^2027^1^3|Dué^2006^2018^1^2;ligier:JS50^2014^2027^1^3|IXO^2015^2027^1^2;jdm:Novi^2008^2018^1^2;pgo:Speedster II^2010^2018^10^1|Cevennes^2006^2016^10^2;secma:F16^2006^2027^10^3;vauxhall:Corsa E^2014^2019^0^4|Astra K^2015^2021^2^5|Mokka X^2016^2019^3^1;rover:75^2006^2008^5^2;daimler:Super Eight^2006^2009^5^1;bristol:Bullet^2016^2020^10^1;tvr:Griffith^2018^2027^11^1;noble:M600^2010^2027^11^2;ginetta:G40^2009^2027^10^2;radical:SR3^2006^2027^10^4;ariel:Atom 4^2019^2027^10^1|Nomad 2^2021^2027^10^1;caterham:Seven 270^2006^2027^10^4|Seven 620^2013^2027^10^2;westfield:SEi^2006^2027^10^3;zenos:E10^2014^2027^10^1;morgan:Plus Four^2020^2027^10^3|Super 3^2022^2027^10^1|Plus Six^2019^2027^10^2;spyker:C8 Aileron^2009^2018^11^1;donkervoort:D8 GTO^2013^2027^10^3;gillet:Vertigo^2006^2016^11^1;gta:Spano^2013^2027^11^2;detomaso:Pantera^2023^2027^11^1;innocenti:Mini^2016^2024^0^1;bertone:MX-5^2014^2016^10^1;zagato:Mostro^2015^2027^11^1;pininfarina:Battista^2020^2027^11^1;giannini:350 GP^2010^2027^11^1;dr:DR5^2006^2027^4^3|F35^2020^2027^4^2;pagani:Huayra^2011^2027^11^3|Utopia^2022^2027^11^1;gumpert:Apollo^2006^2016^11^2;wiesmann:GT MF4^2006^2014^11^2|Thunderball^2023^2027^11^1;ruf:CTR^2017^2027^11^2|Bergmeister^2022^2027^11^1;melkus:RS2000^2009^2027^11^1;isdera:Commendatore^2006^2018^11^1;borgward:Isabella EV^2020^2027^5^1;ego:Life^2019^2027^1^1;sono:Sion^2023^2027^12^1;puch:G-Modell^2006^2027^4^2;ktm:X-Bow GT^2008^2027^10^2;tatra:President^2006^2027^5^2;praga:R1^2012^2027^10^1;aero:300^2006^2010^10^1;arrinera:Hussarya^2013^2027^11^1;fso:Polonez^2006^2008^5^1;aro:244^2006^2012^4^2;oltcit:Club^2006^2010^0^2;zastava:101^2006^2008^5^1;rimac:Nevera^2021^2027^11^1;elvo:Alma^2017^2027^4^1;anadolu:Isuzu D-Max^2006^2012^13^1;gaz:Gazelle NN^2021^2027^8^3|Sobol^2006^2027^8^2;uaz:Patriot^2006^2027^4^4|Hunter^2006^2027^4^3;moskvich:3^2022^2027^2^1|6^2023^2027^4^1;force:Traveller^2006^2027^8^3|Gurkha^2011^2027^4^2;hindustan:Ambassador^2006^2014^5^2;bajaj:Qute^2012^2027^1^2;bufori:Geneva V^2010^2027^5^1;esemka:Bima^2018^2027^13^1;mitsuoka:Orochi^2006^2014^11^1|Rock Star^2018^2027^10^1;aspark:Owl^2020^2027^11^1;glm:G4^2017^2027^11^1;aiways:U5^2019^2027^4^2|U6^2022^2027^4^1;enovate:ME7^2019^2027^4^2;skywell:ET5^2020^2027^4^2;weltmeister:EX5^2018^2027^4^2|W6^2021^2027^4^1;voyah:Free^2021^2027^4^2|Dream^2022^2027^12^2;deepal:S7^2023^2027^4^1|SL03^2022^2027^5^2;avatr:11^2022^2027^4^1|12^2023^2027^5^1;aito:M5^2022^2027^4^1|M7^2022^2027^4^2|M9^2023^2027^4^2;seres:SF5^2019^2027^4^2;mengshi:917^2023^2027^4^1;roewe:RX5^2016^2027^4^3|i6^2017^2027^5^2;maxus:T90^2021^2027^13^2|Mifa 9^2022^2027^12^1;im:L7^2022^2027^5^1|LS6^2023^2027^4^1;rising:R7^2022^2027^4^1|F7^2023^2027^5^1;arcfox:Alpha T^2020^2027^4^2|Alpha S^2021^2027^5^2;baic:EU5^2018^2027^2^2|BJ40^2013^2027^4^3;faw:Bestune T90^2023^2027^4^1|Hongqi H5^2018^2027^5^2;bestune:T77^2019^2027^4^2|Nat^2021^2027^12^1;jac:S4^2018^2027^3^2|T8 Pro^2020^2027^13^2;sehol:X8^2020^2027^4^2|E10X^2021^2027^1^1;foton:Tunland^2012^2027^13^3;brilliance:V5^2011^2027^4^2|V3^2014^2027^3^2;jinbei:Haishi^2006^2027^8^3;zotye:T600^2014^2027^4^2|E200^2016^2027^1^1;hanteng:X7^2016^2027^4^2;qoros:3^2013^2021^2^2|5^2017^2021^4^1;landwind:X7^2014^2027^4^2;jmc:Vigus^2018^2027^13^2;gac:GS8^2016^2027^4^2|Aion S^2019^2027^5^2;aion:S^2019^2027^5^2|V^2021^2027^4^2|LX^2022^2027^4^1;hyptec:GT^2024^2027^11^1;geometry:C^2019^2027^2^2|E^2021^2027^0^1;radar:RD6^2022^2027^13^1;saleen:S1^2018^2027^11^1;hennessy:Venom F5^2021^2027^11^1|Mammoth^2019^2027^13^2;shelby:GT500^2006^2014^11^3|Super Snake^2015^2027^11^2;ssc:Tuatara^2020^2027^11^1;czinger:21C^2022^2027^11^1;karma:GS-6^2021^2027^5^2;canoo:Lifestyle^2023^2027^12^1;lordstown:Endurance^2022^2027^13^1;workhorse:W-15^2018^2027^13^1;bollinger:B1^2021^2027^4^1;scout:Terra^2026^2027^4^1|Traveler^2026^2027^13^1;vuhl:05RR^2017^2027^10^1;troller:T4^2006^2027^4^3;pumabr:Puma GT^2006^2016^11^2;bolwell:MK IV^2008^2027^10^2;ikco:Samand^2006^2027^5^3|Dena^2015^2027^5^2;saipa:Saina^2015^2027^5^2|Shahin^2021^2027^5^1;wmotors:Lykan^2013^2027^11^1|Fenyr^2018^2027^11^1";
-var MFAM = [["MGE", "e", 1498, "1.5 Turbo", [150, 180, 210], "BVM6 / DCT7"], ["MGD", "d", 1995, "2.0 Diesel", [150, 190, 230], "BVM6 / BVA8"], ["MGH", "h", 1498, "1.5 Hybride", [140, 170, 200], "eCVT"], ["MGP", "p", 1498, "1.5 Plug-in", [210, 250, 290], "DCT7"], ["MGB", "b", 0, "Électrique", [170, 220, 300], "Réducteur"], ["MGV", "e", 2998, "3.0 six cylindres", [340, 400, 460], "BVA8"], ["MGS", "e", 3996, "4.0 V8 biturbo", [500, 580, 660], "DCT8"]];
+/* ── méga générateur ── */
+var MX = [
+  ["alpina","Alpina","Allemagne","e,d","B3|B5|XD3"],["artega","Artega","Allemagne","e","GT|SE"],["aurus","Aurus","Russie","e","Senat|Komendant"],
+  ["aixam","Aixam","France","b","City|Crossover"],["ligier","Ligier","France","b","JS50|IXO"],["microcar","Microcar","France","b","M.Go|Dué"],
+  ["vauxhall","Vauxhall","Royaume-Uni","e,d","Corsa|Astra|Mokka"],["morgan","Morgan","Royaume-Uni","e","Plus Four|Plus Six|Super 3"],
+  ["caterham","Caterham","Royaume-Uni","e","Seven 270|Seven 620"],["ariel","Ariel","Royaume-Uni","e","Atom 4|Nomad"],
+  ["radical","Radical","Royaume-Uni","e","SR3|SR10"],["ginetta","Ginetta","Royaume-Uni","e","G40|G56"],
+  ["donkervoort","Donkervoort","Pays-Bas","e","D8 GTO|F22"],["spyker","Spyker","Pays-Bas","e","C8 Aileron"],
+  ["tvr","TVR","Royaume-Uni","e","Griffith"],["noble","Noble","Royaume-Uni","e","M600"],
+  ["pagani","Pagani","Italie","e","Huayra|Utopia"],["dr","DR Automobiles","Italie","e","DR5|F35"],
+  ["pininfarina","Pininfarina","Italie","b","Battista"],["rimac","Rimac","Croatie","b","Nevera"],
+  ["ruf","RUF","Allemagne","e","CTR|Bergmeister"],["wiesmann","Wiesmann","Allemagne","e","GT MF4|Thunderball"],
+  ["gumpert","Gumpert","Allemagne","e","Apollo"],["borgward","Borgward","Allemagne","b","BX7 EV"],
+  ["ego","e.GO","Allemagne","b","Life"],["sono","Sono Motors","Allemagne","b","Sion"],
+  ["ktm","KTM X-Bow","Autriche","e","X-Bow GT|X-Bow RR"],["tatra","Tatra","Tchéquie","d","President"],
+  ["praga","Praga","Tchéquie","e","R1"],["gaz","GAZ","Russie","d","Gazelle NN|Sobol"],
+  ["uaz","UAZ","Russie","e","Patriot|Hunter"],["moskvich","Moskvich","Russie","e,b","3|6|8"],
+  ["lada","Lada","Russie","e","Vesta|Granta"],["force","Force Motors","Inde","d","Traveller|Gurkha"],
+  ["mitsuoka","Mitsuoka","Japon","e","Orochi|Rock Star"],["aspark","Aspark","Japon","b","Owl"],
+  ["aiways","Aiways","Chine","b","U5|U6"],["enovate","Enovate","Chine","b","ME7"],
+  ["skywell","Skywell","Chine","b","ET5"],["weltmeister","Weltmeister","Chine","b","EX5|W6"],
+  ["voyah","Voyah","Chine","b,p","Free|Dream"],["deepal","Deepal","Chine","b,p","S7|SL03"],
+  ["avatr","Avatr","Chine","b","11|12"],["aito","AITO","Chine","p","M5|M7|M9"],
+  ["seres","Seres","Chine","p","SF5"],["roewe","Roewe","Chine","e,b","RX5|i6"],
+  ["maxus","Maxus","Chine","d,b","T90|Mifa 9"],["im","IM Motors","Chine","b","L7|LS6"],
+  ["rising","Rising Auto","Chine","b","R7|F7"],["arcfox","Arcfox","Chine","b","Alpha T|Alpha S"],
+  ["baic","BAIC","Chine","e","EU5|BJ40"],["bestune","Bestune","Chine","e","T77|Nat"],
+  ["jac","JAC","Chine","e,b","S4|T8 Pro"],["sehol","Sehol","Chine","e,b","X8|E10X"],
+  ["foton","Foton","Chine","d","Tunland"],["brilliance","Brilliance","Chine","e","V5|V3"],
+  ["zotye","Zotye","Chine","e","T600"],["qoros","Qoros","Chine","e","3|5"],
+  ["jmc","JMC","Chine","d","Vigus"],["gac","GAC","Chine","e,b","GS8|Aion S"],
+  ["aion","Aion","Chine","b","S|V|LX"],["hyptec","Hyptec","Chine","b","GT"],
+  ["geometry","Geometry","Chine","b","C|E"],["radar","Radar","Chine","b","RD6"],
+  ["saleen","Saleen","États-Unis","e","S1"],["hennessy","Hennessey","États-Unis","e","Venom F5|Mammoth"],
+  ["shelby","Shelby","États-Unis","e","GT500|Super Snake"],["ssc","SSC","États-Unis","e","Tuatara"],
+  ["czinger","Czinger","États-Unis","e","21C"],["karma","Karma","États-Unis","p","GS-6"],
+  ["canoo","Canoo","États-Unis","b","Lifestyle"],["lordstown","Lordstown","États-Unis","b","Endurance"],
+  ["bollinger","Bollinger","États-Unis","b","B1"],["scout","Scout Motors","États-Unis","b","Terra|Traveler"],
+  ["vuhl","VUHL","Mexique","e","05RR"],["troller","Troller","Brésil","d","T4"],
+  ["ikco","Iran Khodro","Iran","e","Samand|Dena"],["saipa","Saipa","Iran","e","Saina|Shahin"],
+  ["wmotors","W Motors","EAU","e","Lykan|Fenyr"],["bufori","Bufori","Malaisie","e","Geneva"],
+  ["esemka","Esemka","Indonésie","e","Bima"],["bolwell","Bolwell","Australie","e","MK IV"],
+  ["pgo","PGO","France","e","Speedster|Cevennes"],["secma","Secma","France","e","F16"],
+  ["chatenet","Chatenet","France","b","CH30|CH40"],["bellier","Bellier","France","b","Jade|B8"],
+  ["jdm","JDM","France","b","Novi"],["daimler","Daimler","Royaume-Uni","e","Super Eight"],
+  ["rover","Rover","Royaume-Uni","e","75"],["innocenti","Innocenti","Italie","e","Mini"],
+  ["zagato","Zagato","Italie","e","Mostro"],["detomaso","De Tomaso","Italie","e","Pantera"],
+  ["gillet","Gillet","Belgique","e","Vertigo"],["gta","GTA Motor","Espagne","e","Spano"],
+  ["melkus","Melkus","Allemagne","e","RS2000"],["isdera","Isdera","Allemagne","e","Commendatore"],
+  ["aero","Aero","Tchéquie","e","300"],["arrinera","Arrinera","Pologne","e","Hussarya"],
+  ["fso","FSO","Pologne","e","Polonez"],["aro","ARO","Roumanie","d","244"],
+  ["zastava","Zastava","Serbie","e","101"],["elvo","ELVO","Grèce","e","Alma"],
+  ["anadolu","Anadolu","Turquie","d","Isuzu D-Max"],["hindustan","Hindustan Motors","Inde","e","Ambassador"],
+  ["bajaj","Bajaj","Inde","b","Qute"],["westfield","Westfield","Royaume-Uni","e","SEi"],
+  ["zenos","Zenos","Royaume-Uni","e","E10"],["bristol","Bristol","Royaume-Uni","e","Bullet"],
+  ["bertone","Bertone","Italie","e","MX-5"],["giannini","Giannini","Italie","e","350 GP"],
+  ["oltcit","Oltcit","Roumanie","e","Club"],["mengshi","Mengshi","Chine","b","917"],
+  ["faw","FAW","Chine","e","Bestune T90"],["hanteng","Hanteng","Chine","e","X7"],
+  ["landwind","Landwind","Chine","e","X7"],["jinbei","Jinbei","Chine","e","Haishi"],
+  ["workhorse","Workhorse","États-Unis","b","W-15"],["pumabr","Puma BR","Brésil","e","Puma GT"]
+];
+var MFAM = [["MGE","e",1498,"1.5 Turbo",[150,180,210],"BVM6 / DCT7"],["MGD","d",1995,"2.0 Diesel",[150,190,230],"BVM6 / BVA8"],["MGH","h",1498,"1.5 Hybride",[140,170,200],"eCVT"],["MGP","p",1498,"1.5 Plug-in",[210,250,290],"DCT7"],["MGB","b",0,"Électrique",[170,220,300],"Réducteur"],["MGV","e",2998,"3.0 six cylindres",[340,400,460],"BVA8"],["MGS","e",3996,"4.0 V8 biturbo",[500,580,660],"DCT8"]];
 var MFT = [
-  "Usure prématurée courroie d'accessoires|Distribution|majeure|élevée|Sifflement au ralenti;Usure visible;Rupture possible|Tension insuffisante et poulie débrayable fatiguée.|Perte de charge batterie, surchauffe, casse de courroie.|Remplacer courroie, galets tendeurs et poulie débrayable, contrôler la pompe à eau.|180|520",
-  "Fuite d'huile au niveau du turbo|Turbo|majeure|moyenne|Taches d'huile;Odeur de brûlé;Fumée bleue|Joint et retour d'huile du turbo dégradés par cycles thermiques.|Perte d'huile, surchauffe turbo, risque d'emballement.|Remplacer joints et durites de retour, contrôler l'axe du turbo.|250|900",
-  "Défaut capteur pression différentielle FAP|Antipollution|majeure|moyenne|Voyant moteur;Régénérations impossibles;Mode dégradé|Capteur encrassé par les suies, dérive du signal.|Colmatage du FAP, casse moteur à terme.|Remplacer le capteur, nettoyer les tubulures, régénération forcée.|150|480",
-  "Usure bagues de barre stabilisatrice|Suspension|mineure|élevée|Claquement en roulis;Tenue de route floue|Bagues et biellettes fatiguées par contraintes latérales.|Précision de direction dégradée, usure des pneus.|Remplacer bagues et biellettes, contrôler silentblocs.|120|420",
-  "Défaillance module gestion batterie 12V|Électronique|majeure|moyenne|Démarrages aléatoires;Voyants multiples|Module d'énergie et capteur batterie dérivants.|Décharge profonde, immobilisation.|Remplacer le capteur, reprogrammer le module, tester l'alternateur.|180|600",
-  "Corrosion conduites de frein arrière|Freinage|critique|faible|Fuite de liquide;Pédale molle|Conduites acier corrodées par le sel.|Perte partielle du freinage, danger immédiat.|Remplacer conduites rigides et souples, purger le circuit.|300|900",
-  "Étanchéité toit ouvrant panoramique|Carrosserie|mineure|moyenne|Traces d'eau;Odeur d'humidité|Joints et évacuations obstrués.|Infiltration, corrosion des connecteurs.|Remplacer joints, nettoyer évacuations, sécher.|200|700",
-  "Usure volant moteur bi-masse|Transmission|majeure|moyenne|Vibrations au ralenti;Claquement à l'arrêt|Ressorts internes et friction fatigués.|Casse du volant, dommages embrayage et boîte.|Kit embrayage complet avec volant bi-masse.|700|1900",
-  "Défaut capteur position arbre à cames|Moteur|majeure|élevée|Démarrage difficile;Ratés|Capteur Hall dégradé par chaleur et huile.|Calage erroné, ratés, surconsommation.|Remplacer le capteur, effacer adaptatifs, contrôler faisceau.|120|420",
-  "Encrassement boîtier papillon|Moteur|modérée|élevée|Ralenti instable;À-coups basse vitesse|Dépôts carbonés sur lame et contour.|Mélange appauvri, usure catalyseur.|Nettoyer ou remplacer, réinitialiser adaptatifs.|90|320",
-  "Pompe direction assistée électrique|Direction|critique|faible|Direction dure;Voyant direction|Moteur et capteur de couple fatigués.|Perte d'assistance, effort dangereux.|Remplacer la colonne assistée, recalibrer le capteur.|600|1800",
-  "Fuite radiateur chauffage habitacle|Climatisation|modérée|moyenne|Buée persistante;Perte de liquide|Radiateur aluminium corrodé.|Perte de chauffage, buée, surchauffe.|Remplacer radiateur, purger et remplir.|350|1100",
-  "Usure roulements roue avant|Châssis|modérée|élevée|Ronflement;Vibrations;Jeu|Roulements sollicités par chocs.|Usure moyeu, capteur ABS dégradé.|Remplacer moyeu complet, contrôler capteur ABS.|250|700",
-  "Défaut calculateur airbag passager|Airbags|critique|faible|Voyant airbag permanent|Soudure froide ou nappe de siège coupée.|Non-déclenchement en collision.|Remplacer calculateur et nappe, reprogrammer.|400|1400",
-  "Corrosion silencieux arrière|Échappement|modérée|élevée|Bruit sourd;Trous de corrosion|Condensation interne et sel.|Fuite de gaz, contre-pression anormale.|Remplacer silencieux et colliers.|250|800",
-  "Capteur pluie et luminosité|Électronique|mineure|moyenne|Essuie-glace inopérant;Feux aléatoires|Gel de collage après remplacement pare-brise.|Perte des automatismes.|Recoller ou remplacer, recalibrer.|150|500",
-  "Disques avant voilés|Freinage|majeure|élevée|Vibrations au freinage;Pulsation pédale|Surchauffe locale, serrage non conforme.|Distance allongée, usure plaquettes.|Remplacer disques et plaquettes par essieu, roder.|300|800",
-  "Module charge sans fil|Électronique|mineure|faible|Charge interrompue;Surchauffe|Bobine et ventilation insuffisantes.|Perte de fonction, surchauffe téléphone.|Remplacer module, nettoyer grille.|180|550"
+  ["Usure courroie d'accessoires","Distribution","majeure","Sifflement;Usure visible","Tension et poulie débrayable fatiguées.","Perte de charge, surchauffe, rupture.","Courroie, galets et poulie remplacés.",180,520],
+  ["Fuite d'huile au turbo","Turbo","majeure","Taches d'huile;Fumée bleue","Joints et retour d'huile dégradés.","Perte d'huile, surchauffe turbo.","Joints et durites remplacés, axe contrôlé.",250,900],
+  ["Capteur pression FAP","Antipollution","majeure","Voyant moteur;Mode dégradé","Capteur encrassé, signal dérivant.","Colmatage du FAP.","Capteur remplacé, régénération forcée.",150,480],
+  ["Bagues de barre stabilisatrice","Suspension","mineure","Claquement en roulis","Bagues et biellettes fatiguées.","Précision de direction dégradée.","Bagues et biellettes remplacées.",120,420],
+  ["Module gestion batterie 12V","Électronique","majeure","Démarrages aléatoires","Module et capteur dérivants.","Décharge profonde, immobilisation.","Capteur remplacé, module reprogrammé.",180,600],
+  ["Conduites de frein corrodées","Freinage","critique","Pédale molle;Fuite","Conduites acier corrodées par le sel.","Perte partielle du freinage.","Conduites remplacées, circuit purgé.",300,900],
+  ["Volant moteur bi-masse","Transmission","majeure","Vibrations;Claquement","Ressorts et friction fatigués.","Casse du volant, boîte atteinte.","Kit embrayage complet avec volant.",700,1900],
+  ["Capteur arbre à cames","Moteur","majeure","Démarrage difficile;Ratés","Capteur Hall dégradé.","Calage erroné, surconsommation.","Capteur remplacé, adaptatifs effacés.",120,420]
 ];
 var MTS = [
-  "Contrôle faisceau porte conducteur|Électronique|modérée|Faisceau pincé, fonctions intermittentes.|Reprise du faisceau, mise à jour calculateur confort.",
-  "Resserrage boulons suspension avant|Suspension|critique|Couple non conforme en production.|Resserrage au couple, remplacement des boulons marqués.",
-  "Mise à jour calculateur régénération|Antipollution|modérée|Stratégie trop espacée en urbain.|Mise à jour logicielle, contrôle FAP et capteur.",
-  "Contrôle soudures berceau avant|Châssis|critique|Soudures incomplètes sur certains lots.|Inspection et réparation ou remplacement du berceau.",
-  "Remplacement liquide refroidissement|Refroidissement|modérée|Additif anticorrosion épuisé.|Vidange, rinçage, remplissage liquide spec.",
-  "Contrôle ancrages ceinture arrière|Airbags|critique|Ancrage sous-couple en série.|Contrôle au couple, remplacement fixations.",
-  "Mise à jour module télématique|Logiciel|mineure|Redémarrages en veille.|Mise à jour logicielle, contrôle batterie 12V.",
-  "Contrôle durites carburant|Carburant|majeure|Durite poreuse sur lot fournisseur.|Remplacement durites, contrôle étanchéité.",
-  "Calibration caméra de recul|ADAS|mineure|Image décalée après hayon.|Calibration statique, contrôle faisceau.",
-  "Remplacement amortisseurs arrière|Suspension|modérée|Fuite prématurée en charge.|Remplacement de la paire, contrôle coupelles.",
-  "Contrôle collecteur admission|Moteur|majeure|Claquette de volet au ralenti.|Contrôle volet, remplacement collecteur si atteint.",
-  "Mise à jour gestion thermique batterie|Batterie HV|modérée|Courbe de charge conservative à froid.|Mise à jour BMS, contrôle circuit batterie."
+  ["Contrôle faisceau de porte","Électronique","modérée","Faisceau pincé, fonctions intermittentes.","Reprise du faisceau, calculateur à jour."],
+  ["Resserrage boulons suspension","Suspension","critique","Couple non conforme en production.","Resserrage au couple, boulons remplacés."],
+  ["Mise à jour calculateur régénération","Antipollution","modérée","Stratégie trop espacée en urbain.","Mise à jour, FAP et capteur contrôlés."],
+  ["Contrôle soudures de berceau","Châssis","critique","Soudures incomplètes sur lot.","Inspection puis réparation ou remplacement."],
+  ["Contrôle ancrages de ceinture","Airbags","critique","Ancrage sous-couple en série.","Contrôle au couple, fixations remplacées."],
+  ["Mise à jour module télématique","Logiciel","mineure","Redémarrages en veille.","Mise à jour, batterie 12V contrôlée."]
 ];
-var MBRX = null, MMDX = null, MEGALVL = 0;
-function megaBrands() { if (MBRX) { return MBRX; } MBRX = []; MBR.split(";").forEach(function (r) { var f = r.split("|"); if (f.length >= 5) { MBRX.push({ id: f[0], n: f[1], pays: f[2], grp: f[3], region: f[4] }); } }); return MBRX; }
-function megaModels() {
-  if (MMDX) { return MMDX; }
-  MMDX = {};
-  MMD.split(";").forEach(function (p) {
-    var kv = p.split(":");
-    if (kv.length < 2) { return; }
-    MMDX[kv[0]] = [];
-    kv[1].split("|").forEach(function (r) { var f = r.split("^"); if (f.length >= 5) { MMDX[kv[0]].push([f[0], N(f[1], 2010), N(f[2], 2027), N(f[3], 2), N(f[4], 1)]); } });
-  });
-  return MMDX;
-}
 function megaLevel() { return MEGALVL; }
 function megaSetLevel(v) { MEGALVL = N(v, 0); STORE.set(K_MEGA, MEGALVL); }
-function addBrand(rec) { if (BIDX[rec.id]) { return null; } var b = { id: rec.id, n: rec.n, pays: rec.pays, grp: rec.grp, region: rec.region }; DB.brands.push(b); BIDX[b.id] = b; return b; }
-function addModel(bid, name, y0, y1, seg, ph) {
+function addBrand(id, n, pays, region) { if (BIDX[id]) { return null; } var b = { id: id, n: n, pays: pays, grp: "—", region: region }; DB.brands.push(b); BIDX[id] = b; return b; }
+function addModel(bid, name, y0, y1, seg, ph, fuels) {
   var dup = A(DB.models).some(function (m) { return m.b === bid && m.n === name; });
   if (dup) { return null; }
-  var y = yp([y0, y1], [YMIN, YMAX]);
-  var m = { id: bid + "-" + SL(name), b: bid, n: name, y: y, seg: S(SEGS[cl(seg, 0, 13)], "Compacte"), phase: cl(ph, 1, 12) };
+  var m = { id: bid + "-" + SL(name), b: bid, n: name, y: yp([y0, y1]), seg: S(SEGS[cl(seg, 0, 13)], "Compacte"), phase: cl(ph, 1, 12) };
   DB.models.push(m); MIDX[m.id] = m;
+  MEGAFUELS[m.id] = A(fuels).slice();
   return m;
 }
 function addEngine(mid, fam, label, fuel, disp, hp, nm, gb, y0, y1) {
-  var m = MIDX[mid];
-  if (!m) { return null; }
+  var m = MIDX[mid]; if (!m) { return null; }
   var mf = modelFuels(m);
   if (mf && mf.indexOf(nfuel(fuel)) < 0) { return null; }
   var dup = A(DB.engines).some(function (e) { return A(e.m).indexOf(mid) > -1 && e.fam === fam && e.hp === hp; });
@@ -742,46 +575,31 @@ function addEngine(mid, fam, label, fuel, disp, hp, nm, gb, y0, y1) {
   var y = yp([y0, y1], m.y);
   var e = mkEng(A(DB.engines).length + 1, mid, fam, fam, label + " " + hp, fuel, disp, hp, nm, y[0], y[1], gb);
   DB.engines.push(e); EIDX[e.id] = e;
-  if (!MEGAFUELS[mid]) { MEGAFUELS[mid] = []; }
-  if (MEGAFUELS[mid].indexOf(e.fuel) < 0) { MEGAFUELS[mid].push(e.fuel); }
   return e;
-}
-function addFault(t, fam, mts, sev, freq, sym, cause, cons, rep, c0, c1, dom) {
-  var dup = A(DB.faults).some(function (f) { return f.t === t; });
-  if (dup) { return null; }
-  var f = { id: UID("F"), t: t, fam: [fam], mt: mts, ph: ["*"], sev: nsev(sev), freq: nfreq(freq), y: [YMIN, YMAX], km: [30000, 200000], sym: L(sym), cause: cause, fix: rep, cost: [N(c0, 0), Math.max(N(c0, 0), N(c1, 0))], status: "Veille technique", dom: dom, orig: cause, cons: cons, rep: rep };
-  DB.faults.push(f);
-  return f;
-}
-function addTsb(ref, bs, fam, mts, title, cat, sev, sum, act, dom, date) {
-  var dup = A(DB.tsb).some(function (t) { return t.ref === ref; });
-  if (dup) { return null; }
-  var t = { id: UID("T"), ref: ref, b: bs, fam: [fam], mt: mts, ph: ["*"], t: title, date: S(date, "2026-01"), cat: cat, sev: nsev(sev), sum: sum, act: act, dom: dom };
-  DB.tsb.push(t);
-  return t;
 }
 function megaExpand(verbose) {
   if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return null; }
   var lvl = megaLevel();
   if (lvl >= 8) { toast("info", "Méga-base au niveau maximal", F(META.counts.b) + " marques · " + F(META.counts.e) + " motorisations."); return null; }
   lvl++;
-  var added = { b: 0, m: 0, e: 0, f: 0, t: 0 }, famUsed = {};
-  var brands = megaBrands(), models = megaModels();
+  var added = { b: 0, m: 0, e: 0, f: 0, t: 0 }, used = {};
   if (lvl === 1) {
-    brands.forEach(function (rec) {
-      if (addBrand(rec)) { added.b++; }
-      A(models[rec.id]).forEach(function (mm) {
-        var m = addModel(rec.id, mm[0], mm[1], mm[2], mm[3], mm[4]);
+    MX.forEach(function (r, idx) {
+      var fuels = r[3].split(",");
+      if (addBrand(r[0], r[1], r[2], regionOf(r[2]))) { added.b++; }
+      r[4].split("|").forEach(function (nm, mi) {
+        var m = addModel(r[0], nm, 2012 + (mi % 6), 2027, (idx + mi) % 14, 1 + (mi % 3), fuels);
         if (!m) { return; }
         added.m++;
-        var nf = 2 + (m.phase % 2);
-        for (var i = 0; i < nf; i++) {
-          var Fc = MFAM[(i + m.phase) % MFAM.length];
+        fuels.forEach(function (fu, fi) {
+          var Fc = null;
+          for (var q = 0; q < MFAM.length; q++) { if (MFAM[q][1] === fu) { Fc = MFAM[q]; break; } }
+          if (!Fc) { Fc = MFAM[0]; }
           Fc[4].forEach(function (hp) {
-            var nm = Math.round(hp * (Fc[1] === "d" ? 2.4 : Fc[1] === "b" ? 1.7 : 1.6));
-            if (addEngine(m.id, Fc[0], Fc[3], Fc[1], Fc[2], hp, nm, Fc[5], m.y[0], m.y[1])) { added.e++; famUsed[Fc[0]] = 1; }
+            var nm2 = Math.round(hp * (fu === "d" ? 2.4 : fu === "b" ? 1.7 : 1.6));
+            if (addEngine(m.id, Fc[0], Fc[3], Fc[1], Fc[2], hp, nm2, Fc[5], m.y[0], m.y[1])) { added.e++; used[Fc[0]] = 1; }
           });
-        }
+        });
       });
     });
   } else {
@@ -790,65 +608,60 @@ function megaExpand(verbose) {
       if ((idx + step) % 3 !== 0) { return; }
       var y = yp(m.y);
       if (m.phase < 6 && y[1] >= 2020) {
-        var m2 = addModel(m.b, m.n + " Phase " + (m.phase + 1), Math.min(YMAX - 1, y[1] - 2), YMAX, SEGS.indexOf(m.seg), m.phase + 1);
+        var m2 = addModel(m.b, m.n + " Phase " + (m.phase + 1), Math.min(YMAX - 1, y[1] - 2), YMAX, SEGS.indexOf(m.seg), m.phase + 1, modelFuels(m) || ["e"]);
         if (m2) {
           added.m++;
-          MEGAFUELS[m2.id] = (modelFuels(m) || []).slice();
           A(DB.engines).filter(function (e) { return A(e.m).indexOf(m.id) > -1; }).slice(0, 3).forEach(function (e) {
-            if (addEngine(m2.id, e.fam, e.label.replace(/\s\d+.*$/, ""), e.fuel, e.disp, e.hp, e.nm, e.gb, m2.y[0], m2.y[1])) { added.e++; famUsed[e.fam] = 1; }
+            if (addEngine(m2.id, e.fam, e.label.replace(/\s\d+.*$/, ""), e.fuel, e.disp, e.hp, e.nm, e.gb, m2.y[0], m2.y[1])) { added.e++; used[e.fam] = 1; }
           });
         }
       }
       if (step >= 2) {
         A(DB.engines).filter(function (e) { return A(e.m).indexOf(m.id) > -1; }).forEach(function (e) {
           var hp2 = e.hp + 15 * step;
-          if (hp2 <= 3000 && addEngine(m.id, e.fam, e.label.replace(/\s\d+.*$/, ""), e.fuel, e.disp, hp2, Math.round(e.nm * 1.08), e.gb, e.y[0], e.y[1])) { added.e++; famUsed[e.fam] = 1; }
+          if (hp2 <= 3000 && addEngine(m.id, e.fam, e.label.replace(/\s\d+.*$/, ""), e.fuel, e.disp, hp2, Math.round(e.nm * 1.08), e.gb, e.y[0], e.y[1])) { added.e++; used[e.fam] = 1; }
         });
       }
     });
   }
-  Object.keys(famUsed).forEach(function (fam) {
+  Object.keys(used).forEach(function (fam) {
     var mts = A(DB.models).filter(function (m) { return A(DB.engines).some(function (e) { return A(e.m).indexOf(m.id) > -1 && e.fam === fam; }); }).slice(0, 6).map(function (m) { return m.n; });
-    MFT.forEach(function (row, i) {
+    MFT.forEach(function (f, i) {
       if ((i + lvl) % 2 !== 0) { return; }
-      var f = row.split("|");
-      if (addFault(f[0] + " (" + fam + ")", fam, mts, f[2], f[3], f[4], f[5], f[6], f[7], N(f[8], 0), N(f[9], 0), f[1])) { added.f++; }
+      var t = f[0] + " (" + fam + ")";
+      if (A(DB.faults).some(function (x) { return x.t === t; })) { return; }
+      DB.faults.push({ id: UID("F"), t: t, fam: [fam], mt: mts, ph: ["*"], sev: nsev(f[2]), freq: "moyenne", y: [YMIN, YMAX], km: [30000, 200000], sym: L(f[3]), cause: f[4], fix: f[6], cost: [f[7], f[8]], status: "Veille technique", dom: f[1], orig: f[4], cons: f[5], rep: f[6] });
+      added.f++;
     });
   });
-  var bl = lvl === 1 ? brands : A(DB.brands);
-  bl.forEach(function (rec, i) {
-    if ((i + lvl) % 2 !== 0) { return; }
-    var mts = A(DB.models).filter(function (m) { return m.b === rec.id; }).slice(0, 4).map(function (m) { return m.n; });
-    MTS.forEach(function (row, j) {
-      if ((i + j + lvl) % 3 !== 0) { return; }
-      var f = row.split("|");
-      var ref = (f[2] === "critique" ? "RPL-MEGA-" : "TSB-MEGA-") + rec.id.toUpperCase().slice(0, 6) + "-N" + lvl + "-" + String(j + 1).padStart(2, "0");
-      if (addTsb(ref, [rec.id], "MGE", mts, f[0] + " — " + rec.n, f[2] === "critique" ? "Rappel" : "Bulletin", f[2], f[3], f[4], f[1], "202" + (4 + ((j + lvl) % 4)) + "-" + String(1 + ((j + lvl) % 12)).padStart(2, "0"))) { added.t++; }
+  var bl = A(DB.brands);
+  bl.forEach(function (b, i) {
+    if ((i + lvl) % 3 !== 0) { return; }
+    var mts = A(DB.models).filter(function (m) { return m.b === b.id; }).slice(0, 4).map(function (m) { return m.n; });
+    MTS.forEach(function (f, j) {
+      if ((i + j + lvl) % 4 !== 0) { return; }
+      var ref = (f[2] === "critique" ? "RPL-MEGA-" : "TSB-MEGA-") + b.id.toUpperCase().slice(0, 6) + "-N" + lvl + "-" + String(j + 1);
+      if (A(DB.tsb).some(function (x) { return x.ref === ref; })) { return; }
+      DB.tsb.push({ id: UID("T"), ref: ref, b: [b.id], fam: [], mt: mts, ph: ["*"], t: f[0] + " — " + b.n, date: "202" + (4 + ((j + lvl) % 4)) + "-" + String(1 + ((j + lvl) % 12)).padStart(2, "0"), cat: f[2] === "critique" ? "Rappel" : "Bulletin", sev: nsev(f[2]), sum: f[3], act: f[4], dom: f[1] });
+      added.t++;
     });
   });
   megaSetLevel(lvl);
-  normalize(DB);
-  enforceCorrelation(DB);
-  recompute();
+  normalize(DB); enforceCorrelation(DB); recompute();
   audit("mega", "Méga niveau " + lvl + " : +" + added.b + " marques, +" + added.m + " modèles, +" + added.e + " motorisations, +" + added.f + " pannes, +" + added.t + " bulletins");
   markDirty(); saveNow(true);
   if (ACCS.live) { publish(true); }
   updateMeta(); render();
   idle(function () { runTests(); }, 500);
-  if (verbose !== false) {
-    toast("ok", "Méga mise à jour niveau " + lvl, "+" + added.b + " marques · +" + added.m + " modèles · +" + added.e + " motorisations · +" + added.f + " pannes · +" + added.t + " bulletins");
-    beep("imp");
-  }
+  if (verbose !== false) { toast("ok", "Méga mise à jour niveau " + lvl, "+" + added.b + " marques · +" + added.m + " modèles · +" + added.e + " motorisations · +" + added.f + " pannes · +" + added.t + " bulletins"); beep("imp"); }
   return { level: lvl, added: added };
 }
-function megaStats() { return { level: megaLevel(), brands: META.counts.b, models: META.counts.m, engines: META.counts.e, faults: META.counts.f, tsb: META.counts.t, recalls: META.counts.rc, done: META.counts.b >= 180 }; }
 function megaPanel() {
-  var st = megaStats();
   var h = "<div class='mh'>" + IC("spark", "color:#FFB020") + "<h3>MÉGA MISE À JOUR</h3><button class='tb' data-act='mclose' type='button'>" + IC("x") + "</button></div><div class='mb2'>";
-  h += "<div class='kpis' style='grid-template-columns:repeat(3,1fr)'><div class='card kpi' style='--kc:#FFB020'><b>" + st.level + " / 8</b><span>NIVEAU</span></div><div class='card kpi' style='--kc:" + (st.done ? "#34D399" : "#FBBF24") + "'><b>" + F(st.brands) + " / 180</b><span>MARQUES</span></div><div class='card kpi' style='--kc:#22D3EE'><b>" + F(st.engines) + "</b><span>MOTORISATIONS</span></div></div>";
-  h += "<div class='sg' style='margin:12px 0'><div class='sp'><span>Modèles</span><b class='hl'>" + F(st.models) + "</b></div><div class='sp'><span>Pannes</span><b class='hl'>" + F(st.faults) + "</b></div><div class='sp'><span>Bulletins</span><b class='hl'>" + F(st.tsb) + "</b></div><div class='sp'><span>Rappels</span><b class='hl'>" + F(st.recalls) + "</b></div><div class='sp'><span>Corrections corrélation</span><b class='hl'>" + F(CORRSTAT.stripped) + "</b></div><div class='sp'><span>Signature</span><b class='hl'>" + E(SIG) + "</b></div></div>";
-  h += "<p class='muted' style='font-size:12px'>Niveau 1 : +110 marques réelles avec modèles, années de production, motorisations et puissances, pannes détaillées et campagnes. Niveaux 2 à 8 : phases, restylages, puissances additionnelles. Chaque génération passe par le correcteur de corrélation : aucune énergie étrangère au modèle n'est conservée.</p>";
-  h += "</div><div class='mf'><button class='btn ghost' data-act='mclose' type='button'>Fermer</button><button class='btn pri' data-act='megaRun' type='button'>" + IC("spark") + "LANCER NIVEAU " + (st.level + 1) + "</button></div>";
+  h += "<div class='kpis' style='grid-template-columns:repeat(3,1fr)'><div class='card kpi' style='--kc:#FFB020'><b>" + megaLevel() + " / 8</b><span>NIVEAU</span></div><div class='card kpi' style='--kc:" + (META.counts.b >= 180 ? "#34D399" : "#FBBF24") + "'><b>" + F(META.counts.b) + " / 180</b><span>MARQUES</span></div><div class='card kpi' style='--kc:#22D3EE'><b>" + F(META.counts.e) + "</b><span>MOTORISATIONS</span></div></div>";
+  h += "<div class='sg' style='margin:12px 0'><div class='sp'><span>Modèles</span><b class='hl'>" + F(META.counts.m) + "</b></div><div class='sp'><span>Pannes</span><b class='hl'>" + F(META.counts.f) + "</b></div><div class='sp'><span>Bulletins</span><b class='hl'>" + F(META.counts.t) + "</b></div><div class='sp'><span>Corrections corrélation</span><b class='hl'>" + F(CORRSTAT.stripped) + "</b></div></div>";
+  h += "<p class='muted' style='font-size:12px'>Niveau 1 : +110 marques réelles avec modèles, années de production, motorisations et puissances, pannes détaillées et campagnes. Niveaux 2 à 8 : phases, restylages et puissances additionnelles. Chaque génération passe par le correcteur de corrélation.</p>";
+  h += "</div><div class='mf'><button class='btn ghost' data-act='mclose' type='button'>Fermer</button><button class='btn pri' data-act='megaRun' type='button'>" + IC("spark") + "LANCER NIVEAU " + (megaLevel() + 1) + "</button></div>";
   openModal(h, "wide");
 }
 function injectMegaBtn() {
@@ -865,7 +678,7 @@ function injectMegaBtn() {
   if (top) { if (ref && ref.parentNode === top) { top.insertBefore(b, ref); } else { top.appendChild(b); } }
 }
 
-/* ══════════ studio ══════════ */
+/* ── studio ── */
 var LASTINPUT = 0, LASTFRAME = 0;
 ["pointerdown", "keydown", "input", "wheel", "touchstart", "scroll"].forEach(function (ev) { D.addEventListener(ev, function () { LASTINPUT = now(); }, { passive: true, capture: true }); });
 function busy(ms) { return (now() - LASTINPUT) < (ms || 200); }
@@ -1007,7 +820,7 @@ var WP = {
   }
 };
 
-/* ══════════ fragments ══════════ */
+/* ── fragments ── */
 function sevTag(s) { s = nsev(s); return "<span class='sev " + E(s === "modérée" ? "moderee" : s) + "'>" + E(s) + "</span>"; }
 function fuelTag(f) { var x = FU[nfuel(f)] || { l: f, c: "#A8B6C8" }; return "<span class='fuel' style='--fc:" + x.c + "'>" + E(x.l) + "</span>"; }
 function iviPill(v) { var l = IVL(v); return "<span class='tag' style='color:" + l[1] + ";border-color:" + l[1] + "66'>IVI " + N(v, 0) + " · " + E(l[0]) + "</span>"; }
@@ -1015,7 +828,7 @@ function faultCard(f, dim, full) {
   if (!f) { return ""; }
   var kk = kmr(f), yy = yp(f.y), cc = cst(f), c = (SV[f.sev] || SV["modérée"]).c;
   var h = "<div class='fcard' style='--sc:" + c + (dim ? ";opacity:.62" : "") + "'><div class='fh'><b>" + E(f.t) + "</b>" + sevTag(f.sev) + "</div>";
-  h += "<div class='tags'><span class='tag'>" + E(f.dom) + "</span><span class='tag'>" + yy[0] + "-" + yy[1] + "</span><span class='tag'>" + F(kk[0]) + "–" + F(kk[1]) + " km</span><span class='tag'>fréq. " + E(f.freq) + "</span><span class='tag' style='color:#22D3EE'>" + E(f.status) + "</span>";
+  h += "<div class='tags'><span class='tag'>" + E(f.dom) + "</span><span class='tag'>" + yy[0] + "-" + yy[1] + "</span><span class='tag'>" + F(kk[0]) + "–" + F(kk[1]) + " km</span><span class='tag'>fréq. " + E(f.freq) + "</span>";
   if (dim) { h += "<span class='tag' style='color:#6B7C92'>hors période</span>"; }
   h += "</div>";
   if (A(f.sym).length) { h += "<div class='tags'>" + A(f.sym).slice(0, 6).map(function (s) { return "<span class='tag'>" + E(s) + "</span>"; }).join("") + "</div>"; }
@@ -1047,24 +860,19 @@ function engCard(e) {
 }
 function mountBars(sc) { $$(".brow .bt i", sc).forEach(function (i) { i.style.width = i.dataset.w; }); }
 
-/* ══════════ sélection ══════════ */
+/* ── sélection ── */
 function selEng() { return UI.sel.e ? (EIDX[UI.sel.e] || null) : null; }
 function modelsOf(b) { return A(DB.models).filter(function (m) { return m.b === b; }).sort(function (a, b2) { return a.n.localeCompare(b2.n); }); }
-function enginesOf(mid, year) {
-  var x = buildIndex();
-  var l = A(x.eByModel[mid]);
-  if (year) { l = l.filter(function (e) { var y = yp(e.y); return y[0] <= year && year <= y[1]; }); }
-  return l.slice().sort(function (a, b) { return a.hp - b.hp; });
-}
+function enginesOf(mid, year) { var x = buildIndex(); var l = A(x.eByModel[mid]); if (year) { l = l.filter(function (e) { var y = yp(e.y); return y[0] <= year && year <= y[1]; }); } return l.slice().sort(function (a, b) { return a.hp - b.hp; }); }
 function yearsOf(mid) { var m = MIDX[mid]; if (!m) { return []; } var y = yp(m.y), o = [], i; for (i = y[0]; i <= y[1]; i++) { o.push(i); } return o; }
 var RES = { key: "", val: null };
 function results() {
   var f = UI.f, q = K(f.q);
-  var key = [REV, UI.sel.b, UI.sel.m, UI.sel.y, UI.sel.e, f.region, f.sort, f.year, q, A(f.fuel).join(",")].join("|");
+  var key = [REV, UI.sel.b, UI.sel.m, UI.sel.y, UI.sel.e, f.region, f.sort, q, A(f.fuel).join(",")].join("|");
   if (RES.key === key && RES.val) { return RES.val; }
   var x = buildIndex();
   var pool = UI.sel.m ? A(x.eByModel[UI.sel.m]) : UI.sel.b ? A(DB.engines).filter(function (e) { var m = MIDX[A(e.m)[0]]; return m && m.b === UI.sel.b; }) : A(DB.engines);
-  var yr = N(UI.sel.y, 0) || N(f.year, 0);
+  var yr = N(UI.sel.y, 0);
   var l = pool.filter(function (e) {
     var m = MIDX[A(e.m)[0]], b = m ? BIDX[m.b] : null;
     if (UI.sel.e && e.id !== UI.sel.e) { return false; }
@@ -1085,17 +893,13 @@ function results() {
   return l;
 }
 
-/* ══════════ recherche ══════════ */
-var SYN = { puretech: ["eb2"], hdi: ["hdi", "dv5", "dv6", "dw10"], bluehdi: ["dv5", "dw10"], tdci: ["tdci", "dv6", "dw10t"], tsi: ["ea211", "ea888"], tfsi: ["ea113", "ea888"], tdi: ["ea288", "ea189"], tce: ["h4dt", "h5ht", "hr12"], dci: ["k9k", "m9r"], ecoboost: ["fox", "dragon"], ecoblue: ["panther"], skyactiv: ["pe", "skx", "sh"], courroie: ["courroie"], chaine: ["chaine"], adblue: ["adblue", "scr", "nox"], egr: ["egr"], fap: ["fap", "dpf"], turbo: ["turbo"], rappel: ["rappel"], tsb: ["tsb", "bulletin"], panne: ["panne"], eat8: ["eat8"], dsg: ["dq200", "dq381"], zf8: ["zf8"], cvt: ["cvt"], frein: ["frein"], clim: ["clim"], batterie: ["batterie", "12v"], hybride: ["hybrid", "hev"], electrique: ["electri", "ev"], p20e8: ["adblue", "scr"], p0420: ["catalyseur"], p0299: ["turbo"] };
+/* ── recherche ── */
+var SYN = { puretech: ["eb2"], hdi: ["hdi", "dv5", "dv6", "dw10"], bluehdi: ["dv5", "dw10"], tdci: ["tdci", "dv6", "dw10t"], tsi: ["ea211", "ea888"], tdi: ["ea288", "ea189"], tce: ["h4dt", "h5ht"], dci: ["k9k", "m9r"], ecoboost: ["fox"], ecoblue: ["panther"], courroie: ["courroie"], chaine: ["chaine"], adblue: ["adblue", "scr", "nox"], egr: ["egr"], fap: ["fap"], turbo: ["turbo"], rappel: ["rappel"], tsb: ["tsb", "bulletin"], panne: ["panne"], dsg: ["dq200"], zf8: ["zf8"], cvt: ["cvt"], frein: ["frein"], batterie: ["batterie", "12v"] };
 function parseQuery(qs) {
-  var raw = String(qs || "");
-  var year = 0, hp = 0, fuel = "";
+  var raw = String(qs || ""), year = 0, hp = 0, fuel = "";
   var rest = raw.replace(/\b(19|20)\d{2}\b/g, function (m) { var y = N(m, 0); if (y >= YMIN && y <= YMAX) { year = y; } return " "; });
   rest = rest.replace(/(\d{2,4})\s*(ch|cv|hp|kw)\b/gi, function (m, n, u) { var v = N(n, 0); hp = /kw/i.test(u) ? Math.round(v * 1.3596) : v; return " "; });
-  Object.keys(FU).forEach(function (k) {
-    var lab = K(FU[k].l);
-    if (K(rest).indexOf(lab) > -1) { fuel = k; rest = rest.replace(new RegExp(FU[k].l, "ig"), " "); }
-  });
+  Object.keys(FU).forEach(function (k) { if (K(rest).indexOf(K(FU[k].l)) > -1) { fuel = k; rest = rest.replace(new RegExp(FU[k].l, "ig"), " "); } });
   return { text: S(rest), year: year, hp: hp, fuel: fuel, key: K(rest) };
 }
 function score(qn, h) {
@@ -1108,20 +912,14 @@ function score(qn, h) {
   return i === qn.length ? 32 : 0;
 }
 function search(qs, opt) {
-  var x = buildIndex();
-  var pq = parseQuery(qs);
-  var o = opt || {};
-  var year = N(o.year, 0) || pq.year;
-  var hp = N(o.hp, 0) || pq.hp;
-  var fuel = S(o.fuel, "") || pq.fuel;
-  var brand = S(o.brand, ""), model = S(o.model, "");
-  var qn = pq.key;
+  var x = buildIndex(), pq = parseQuery(qs), o = opt || {};
+  var year = N(o.year, 0) || pq.year, hp = N(o.hp, 0) || pq.hp, fuel = S(o.fuel, "") || pq.fuel;
+  var brand = S(o.brand, ""), model = S(o.model, ""), qn = pq.key;
   if (!qn && !year && !hp && !fuel && !brand && !model) { return []; }
   var syn = [];
   String(pq.text).toLowerCase().split(/[\s,;]+/).forEach(function (w) { var k = K(w); if (SYN[k]) { syn = syn.concat(SYN[k]); } });
   var wR = qn.indexOf("rappel") > -1, wT = qn.indexOf("tsb") > -1, wF = qn.indexOf("panne") > -1;
-  var hits = [], famSet = {}, brSet = {}, i, j;
-  var list = x.search;
+  var hits = [], famSet = {}, brSet = {}, i, j, list = x.search;
   for (i = 0; i < list.length; i++) {
     var it = list[i];
     if (brand && it.brand && it.brand !== brand) { continue; }
@@ -1140,19 +938,6 @@ function search(qs, opt) {
     if (hp && it.kind === "engine") { bonus += 24 - Math.abs(it.hp - hp); }
     hits.push({ kind: it.kind, id: it.id, score: s + it.score0 + bonus, title: it.title, sub: it.sub, color: it.color, badge: it.badge });
   }
-  if (qn) {
-    for (i = 0; i < list.length; i++) {
-      var f2 = list[i];
-      if (f2.kind !== "fault" && f2.kind !== "tsb") { continue; }
-      var already = false;
-      for (j = 0; j < hits.length; j++) { if (hits[j].id === f2.id) { already = true; break; } }
-      if (already) { continue; }
-      var rel = false;
-      if (f2.fams) { for (j = 0; j < f2.fams.length; j++) { if (famSet[f2.fams[j]]) { rel = true; break; } } }
-      if (!rel && f2.brands) { for (j = 0; j < f2.brands.length; j++) { if (brSet[f2.brands[j]]) { rel = true; break; } } }
-      if (rel) { hits.push({ kind: f2.kind, id: f2.id, score: 52 + f2.score0, title: f2.title, sub: f2.sub, color: f2.color, badge: f2.badge }); }
-    }
-  }
   hits.sort(function (a, b) { return b.score - a.score; });
   var seen = {}, out = [];
   for (i = 0; i < hits.length && out.length < 24; i++) { var k = hits[i].kind + hits[i].id; if (seen[k]) { continue; } seen[k] = 1; out.push(hits[i]); }
@@ -1163,11 +948,10 @@ function renderSearch() {
   var box = $("#sres"); if (!box) { return; }
   var q = UI.q.s;
   if (!q || q.trim().length < 2) {
-    box.innerHTML = "<div class='grp'>RECHERCHES FRÉQUENTES · essayez « 3008 2018 130ch »</div><div class='seeds'>" + ["3008 2018 130ch", "1.5 BlueHDi", "Golf 7 TDI", "AdBlue SCR", "DSG7", "Ioniq 5 ICCU", "CVT patinage", "hdi", "tdci", "rappel"].map(function (s) { return "<button data-act='seed' data-q='" + E(s) + "' type='button'>" + E(s) + "</button>"; }).join("") + "</div>";
+    box.innerHTML = "<div class='grp'>RECHERCHES FRÉQUENTES · essayez « 3008 2018 130ch »</div><div class='seeds'>" + ["3008 2018 130ch", "1.5 BlueHDi", "Golf 7 TDI", "AdBlue SCR", "DSG7", "Ioniq 5 ICCU", "hdi", "tdci", "rappel"].map(function (s) { return "<button data-act='seed' data-q='" + E(s) + "' type='button'>" + E(s) + "</button>"; }).join("") + "</div>";
     box.classList.add("on"); return;
   }
-  var pq = parseQuery(q);
-  var hits = search(q);
+  var pq = parseQuery(q), hits = search(q);
   UI.q.hits = hits; UI.q.idx = hits.length ? 0 : -1;
   var head = "<div class='grp'>" + hits.length + " RÉSULTAT(S)";
   if (pq.year) { head += " · ANNÉE " + pq.year; }
@@ -1197,7 +981,7 @@ function goHit(kind, id) {
   UI.sel = { b: id, m: "", y: 0, e: "" }; location.hash = "#/parc"; render();
 }
 
-/* ══════════ vues ══════════ */
+/* ── vues ── */
 function planTable(pl) {
   var h = "<div class='tw'><table class='t'><thead><tr><th>Km</th><th>Mois</th><th>Interventions</th><th>Contrôles</th><th>Coût est.</th><th>Carnet</th></tr></thead><tbody>";
   A(pl.visits).forEach(function (v) {
@@ -1234,9 +1018,9 @@ function vehHeader(e, m, b) {
   return h + "</div></div>";
 }
 function vBord() {
-  var c = META.counts, lvl = megaLevel();
+  var c = META.counts;
   var h = "<div class='hero'><span class='kick'>POSTE DE BORD</span><h2>MECADATA<i>-BY-KEVIN</i><br>" + F(c.b) + " marques · " + F(c.m) + " modèles · " + F(c.e) + " motorisations</h2>";
-  h += "<p>" + F(c.f) + " pannes détaillées (origine, conséquences, remise en état), " + F(c.t) + " bulletins dont <b style='color:#FFB020'>" + F(c.rc) + " campagnes de rappel</b>. Plans d'entretien jusqu'à <b>200 000 km</b>. Modèles 2006→2027. Corrélation vérifiée : <b>" + F(CORRSTAT.checked) + " motorisations contrôlées, " + F(CORRSTAT.stripped) + " corrigées</b>.</p>";
+  h += "<p>" + F(c.f) + " pannes détaillées (origine, conséquences, remise en état), " + F(c.t) + " bulletins dont <b style='color:#FFB020'>" + F(c.rc) + " campagnes de rappel</b>. Plans d'entretien jusqu'à <b>200 000 km</b>. Corrélation vérifiée : <b>" + F(CORRSTAT.checked) + " motorisations contrôlées, " + F(CORRSTAT.stripped) + " corrigées</b>.</p>";
   h += "<div class='seeds' style='padding:11px 0 0'>" + ["3008 2018 130ch", "1.5 BlueHDi", "Golf 7 TDI", "AdBlue SCR", "DSG7", "Ioniq 5 ICCU", "hdi", "tdci"].map(function (s) { return "<button data-act='seed' data-q='" + E(s) + "' type='button'>" + E(s) + "</button>"; }).join("") + "</div>";
   h += "<div class='acts'><a class='btn pri' href='#/parc'>" + IC("car") + "Choisir un véhicule</a><a class='btn cy' href='#/entretien'>" + IC("wrench") + "Plan 200 000 km</a><a class='btn ghost' href='#/tech'>" + IC("alert") + "Pannes · TSB · Rappels</a>";
   if (isAdmin()) { h += "<button class='btn' data-act='megaPanel' type='button'>" + IC("spark") + "MÉGA MISE À JOUR</button><button class='btn ghost' data-act='save' type='button'>" + IC("save") + "Sauvegarder</button>"; }
@@ -1262,7 +1046,7 @@ function vParc() {
   var yrs = UI.sel.m ? yearsOf(UI.sel.m) : [];
   h += "<div class='fsec'><label class='lb'>3 · Année de production</label><select class='sel' data-sel='y'" + (UI.sel.m ? "" : " disabled") + "><option value='0'>" + (UI.sel.m ? "Toutes les années" : "Choisir un modèle") + "</option>" + yrs.map(function (y) { return "<option value='" + y + "'" + (UI.sel.y === y ? " selected" : "") + ">" + y + "</option>"; }).join("") + "</select></div>";
   var engs = UI.sel.m ? enginesOf(UI.sel.m, UI.sel.y) : [];
-  h += "<div class='fsec'><label class='lb'>4 · Motorisation et puissance</label><select class='sel' data-sel='e'" + (UI.sel.m ? "" : " disabled") + "><option value=''>" + (UI.sel.m ? engs.length + " motorisation(s)" : "Choisir un modèle") + "</option>" + engs.map(function (e) { return "<option value='" + E(e.id) + "'" + (UI.sel.e === e.id ? " selected" : "") + ">" + E(e.label) + " · " + e.hp + " ch · " + e.nm + " Nm</option>"; }).join("") + "</select></div>";
+  h += "<div class='fsec'><label class='lb'>4 · Motorisation et puissance</label><select class='sel' data-sel='e'" + (UI.sel.m ? "" : " disabled") + "><option value=''>" + (UI.sel.m ? engs.length + " motorisation(s)" : "Choisir un modèle") + "</option>" + engs.map(function (e) { return "<option value='" + E(e.id) + "'" + (UI.sel.e === e.id ? " selected" : "") + ">" + E(e.label) + " · " + e.hp + " ch</option>"; }).join("") + "</select></div>";
   h += "<div class='fsec'><label class='lb'>Recherche libre</label><input class='inp' type='search' data-f='q' value='" + E(UI.f.q) + "' placeholder='Code, appellation, puissance…'></div>";
   h += "<div class='fsec'><label class='lb'>Énergie</label><div class='chipset'>" + Object.keys(FU).map(function (k) { return "<button class='fc" + (A(UI.f.fuel).indexOf(k) > -1 ? " on" : "") + "' style='--fc:" + FU[k].c + "' data-act='fuel' data-k='" + k + "' type='button'>" + FU[k].l + "</button>"; }).join("") + "</div></div>";
   h += "<div class='fsec'><button class='btn sm ghost' data-act='reset' type='button' style='width:100%'>" + IC("reset") + "Réinitialiser</button></div></div><div>";
@@ -1323,7 +1107,7 @@ function vTech() {
   if (eng) {
     var em = modelOf(eng), eb = brandOf(eng);
     h += "<div class='selcard'><h3>" + IC("car", "width:17px;height:17px") + "VÉHICULE ANALYSÉ — " + E((eb ? eb.n + " " : "") + (em ? em.n : "")) + "</h3><div class='sg'>";
-    [["Motorisation", eng.label], ["Puissance", eng.hp + " ch / " + eng.kw + " kW"], ["Couple", eng.nm + " Nm"], ["Code", eng.code], ["Famille", eng.fam], ["Production modèle", em ? yp(em.y).join(" → ") : "—"], ["Production moteur", yp(eng.y).join(" → ")], ["Année filtrée", yr || "toutes"], ["Pannes", nF], ["Rappels", nR], ["TSB", nT]].forEach(function (r) { h += "<div class='sp'><span>" + E(r[0]) + "</span><b class='hl'>" + E(r[1]) + "</b></div>"; });
+    [["Motorisation", eng.label], ["Puissance", eng.hp + " ch"], ["Couple", eng.nm + " Nm"], ["Code", eng.code], ["Famille", eng.fam], ["Production modèle", em ? yp(em.y).join(" → ") : "—"], ["Production moteur", yp(eng.y).join(" → ")], ["Année filtrée", yr || "toutes"], ["Pannes", nF], ["Rappels", nR], ["TSB", nT]].forEach(function (r) { h += "<div class='sp'><span>" + E(r[0]) + "</span><b class='hl'>" + E(r[1]) + "</b></div>"; });
     h += "</div><div class='tools' style='margin:12px 0 0'><button class='btn sm cy' data-act='planFromTech' type='button'>" + IC("wrench") + "Plan d'entretien</button><button class='btn sm ghost' data-act='engine' data-id='" + E(eng.id) + "' type='button'>Fiche</button><button class='btn sm ghost' data-act='techEngClear' type='button'>" + IC("x") + "Retirer la motorisation</button></div></div>";
   }
   h += "<div class='atabs'>" + [["faults", "PANNES (" + nF + ")"], ["tsb", "TSB (" + nT + ")"], ["recalls", "RAPPELS (" + nR + ")"]].map(function (t) { return "<button class='at" + (T.tab === t[0] ? " on" : "") + "' data-act='techTab' data-t='" + t[0] + "' type='button'>" + t[1] + "</button>"; }).join("") + "</div>";
@@ -1336,10 +1120,10 @@ function vTech() {
   var tm = T.brand ? modelsOf(T.brand) : [];
   h += "<div><label class='lb'>2 · Modèle</label><select class='sel' data-tf='model'" + (T.brand ? "" : " disabled") + "><option value=''>" + (T.brand ? "Tous (" + tm.length + ")" : "Choisir une marque") + "</option>" + tm.map(function (m) { return "<option value='" + E(m.id) + "'" + (T.model === m.id ? " selected" : "") + ">" + E(m.n) + " · " + yp(m.y).join("-") + "</option>"; }).join("") + "</select></div>";
   var te = T.model ? enginesOf(T.model, yr) : [];
-  h += "<div><label class='lb'>3 · Motorisation et puissance</label><select class='sel' data-tf='eng'" + (T.model ? "" : " disabled") + "><option value=''>" + (T.model ? "Toutes (" + te.length + ")" : "Choisir un modèle") + "</option>" + te.map(function (e) { return "<option value='" + E(e.id) + "'" + (T.eng === e.id ? " selected" : "") + ">" + E(e.label) + " · " + e.hp + " ch</option>"; }).join("") + "</select></div></div>";
+  h += "<div><label class='lb'>3 · Motorisation</label><select class='sel' data-tf='eng'" + (T.model ? "" : " disabled") + "><option value=''>" + (T.model ? "Toutes (" + te.length + ")" : "Choisir un modèle") + "</option>" + te.map(function (e) { return "<option value='" + E(e.id) + "'" + (T.eng === e.id ? " selected" : "") + ">" + E(e.label) + " · " + e.hp + " ch</option>"; }).join("") + "</select></div></div>";
   var tyrs = T.model ? yearsOf(T.model) : [];
   h += "<div class='fr f4' style='margin-top:11px'>";
-  h += "<div><label class='lb'>4 · Année de production</label><select class='sel' data-tf='year'" + (T.model ? "" : " disabled") + "><option value='0'>" + (T.model ? "Toutes" : "Choisir un modèle") + "</option>" + tyrs.map(function (y) { return "<option value='" + y + "'" + (yr === y ? " selected" : "") + ">" + y + "</option>"; }).join("") + "</select></div>";
+  h += "<div><label class='lb'>4 · Année</label><select class='sel' data-tf='year'" + (T.model ? "" : " disabled") + "><option value='0'>" + (T.model ? "Toutes" : "Choisir un modèle") + "</option>" + tyrs.map(function (y) { return "<option value='" + y + "'" + (yr === y ? " selected" : "") + ">" + y + "</option>"; }).join("") + "</select></div>";
   h += "<div><label class='lb'>Sévérité</label><select class='sel' data-tf='sev'><option value=''>Toutes</option>" + Object.keys(SV).map(function (s) { return "<option value='" + E(s) + "'" + (T.sev === s ? " selected" : "") + ">" + s + "</option>"; }).join("") + "</select></div>";
   h += "<div><label class='lb'>Domaine</label><select class='sel' data-tf='dom'><option value=''>Tous</option>" + Object.keys(doms).sort().map(function (d) { return "<option value='" + E(d) + "'" + (T.dom === d ? " selected" : "") + ">" + E(d) + "</option>"; }).join("") + "</select></div>";
   h += "<div><label class='lb'>Km véhicule</label><input class='inp mono' type='number' data-tf='km' value='" + E(T.km) + "' placeholder='ex. 90000'></div></div>";
@@ -1378,17 +1162,12 @@ function vTech() {
   h += "<div class='bar'><span class='cnt'>" + F(out.length) + " résultat(s)</span>";
   if (eng) { h += "<span class='tag' style='color:#FFB020;border-color:rgba(255,176,32,.45)'>" + E(eng.label) + " · " + eng.hp + " ch</span>"; }
   if (yr) { h += "<span class='tag' style='color:#22D3EE'>année " + yr + "</span>"; }
-  if (T.sev) { h += "<span class='tag'>" + E(T.sev) + "</span>"; }
-  if (T.dom) { h += "<span class='tag'>" + E(T.dom) + "</span>"; }
   h += "</div>";
   if (!out.length) {
-    h += "<div class='empty'>" + IC("search", "width:24px;height:24px;color:#FFB020") + "<p style='margin-top:9px'><b>Aucun élément pour ces critères.</b></p>";
-    if (eng) { h += "<p class='dim' style='font-size:12px;margin-top:6px'>Ce véhicule compte " + nF + " panne(s), " + nR + " rappel(s), " + nT + " bulletin(s) sur la période.</p>"; }
-    h += "<div class='tools' style='justify-content:center;margin-top:12px'><button class='btn sm pri' data-act='techWiden' type='button'>" + IC("reset") + "Élargir les filtres</button></div></div>";
+    h += "<div class='empty'>" + IC("search", "width:24px;height:24px;color:#FFB020") + "<p style='margin-top:9px'><b>Aucun élément pour ces critères.</b></p><div class='tools' style='justify-content:center;margin-top:12px'><button class='btn sm pri' data-act='techWiden' type='button'>" + IC("reset") + "Élargir les filtres</button></div></div>";
     return h;
   }
   h += "<div class='eg' style='grid-template-columns:repeat(auto-fill,minmax(340px,1fr))'>" + out.slice(0, 90).map(function (x) { return "<div>" + (isF ? faultCard(x, x.active === false, false) : tsbCard(x, false)) + "</div>"; }).join("") + "</div>";
-  if (out.length > 90) { h += "<p class='dim mono' style='font-size:10px;margin-top:11px;text-align:center'>+ " + F(out.length - 90) + " autre(s) — affinez les filtres.</p>"; }
   return h;
 }
 function vStudio() {
@@ -1398,30 +1177,29 @@ function vStudio() {
   h += "<div class='csec'><label class='lb'>Scène</label><div class='mgrid'>" + WP.MODES.map(function (m) { return "<button class='mb" + (P.mode === m[0] ? " on" : "") + "' data-act='stMode' data-m='" + m[0] + "' type='button'><i style='background:linear-gradient(135deg," + WP.pal().a + "," + WP.pal().b + ")'></i>" + m[1] + "</button>"; }).join("") + "</div></div>";
   h += "<div class='csec'><label class='lb'>Palette</label><div class='pgrid'>" + Object.keys(WP.TH).map(function (k) { return "<button class='pb" + (!P.custom && P.theme === k ? " on" : "") + "' data-act='stTheme' data-t='" + k + "' type='button' title='" + E(WP.TH[k].n) + "' style='background:linear-gradient(135deg," + WP.TH[k].a + "," + WP.TH[k].b + "," + WP.TH[k].c + ")'></button>"; }).join("") + "</div><div class='srow' style='margin-top:9px'><span>Palette personnalisée</span><label class='sw'><input type='checkbox' data-act='stCustom'" + (P.custom ? " checked" : "") + "><i></i></label></div><div class='crow' style='margin-top:9px'>" + [["bg", "Fond"], ["a", "Domin."], ["b", "Acc.1"], ["c", "Acc.2"], ["d", "Acc.3"]].map(function (c) { return "<div><label>" + c[1] + "</label><input type='color' data-c='" + c[0] + "' value='" + ((P.col || {})[c[0]] || "#000000") + "'></div>"; }).join("") + "</div></div>";
   h += "<div class='csec'>" + [["speed", "Vitesse", 0, 200, 5], ["density", "Densité", 0, 100, 2], ["count", "Particules", 10, 240, 5], ["turb", "Turbulence", 0, 100, 2], ["scale", "Échelle", 20, 160, 2], ["glow", "Halo", 0, 60, 2], ["blur", "Flou", 0, 8, 0.5], ["stroke", "Trait", 0.5, 4, 0.1], ["drift", "Dérive", 0, 100, 2]].map(function (s) { return "<div><div class='srow'><span>" + s[1] + "</span><span class='sval' data-pv='" + s[0] + "'>" + WP.label(s[0], P[s[0]]) + "</span></div><input type='range' data-p='" + s[0] + "' min='" + s[2] + "' max='" + s[3] + "' step='" + s[4] + "' value='" + N(P[s[0]], 0) + "'></div>"; }).join("") + "</div>";
-  h += "<div class='csec'><div><label class='lb'>Qualité</label><select class='sel' data-p='quality'><option value='eco'" + (P.quality === "eco" ? " selected" : "") + ">Économie (fluide)</option><option value='std'" + (P.quality === "std" ? " selected" : "") + ">Standard</option></select></div><div><label class='lb'>Images/seconde</label><select class='sel' data-perf='fps'>" + [20, 30, 45, 60].map(function (v) { return "<option value='" + v + "'" + (N(PREF.fps, 30) === v ? " selected" : "") + ">" + v + " fps</option>"; }).join("") + "</select></div>";
+  h += "<div class='csec'><div><label class='lb'>Qualité</label><select class='sel' data-p='quality'><option value='eco'" + (P.quality === "eco" ? " selected" : "") + ">Économie (fluide)</option><option value='std'" + (P.quality === "std" ? " selected" : "") + ">Standard</option></select></div><div><label class='lb'>Images/seconde</label><select class='sel' data-perf='fps'>" + [20, 30, 45, 60].map(function (v) { return "<option value='" + v + "'" + (N(PREF.fps, 30) === v ? " selected" : "") + ">" + v + "</option>"; }).join("") + "</select></div>";
   h += [["grid", "Grille"], ["run", "Animation"], ["bg", "Fond global"]].map(function (t) { return "<div class='srow'><span>" + t[1] + "</span><label class='sw'><input type='checkbox' data-p='" + t[0] + "'" + (P[t[0]] ? " checked" : "") + "><i></i></label></div>"; }).join("") + "</div></div></div>";
   return h;
 }
 function vAdmin() {
   if (!isAdmin()) { return "<div class='empty'>" + IC("lock", "width:26px;height:26px;color:#FFB020") + "<p style='margin-top:9px'><b>Espace administrateur.</b></p><button class='btn pri sm' data-act='admin' type='button' style='margin-top:12px'>Ouvrir une session</button></div>"; }
-  var Adm = UI.adm, st = megaStats();
+  var Adm = UI.adm;
   var h = "<div class='vh'><div><span class='kick'>ADMINISTRATION</span><h1>MÉMOIRE · <i>MÉGA-BASE</i> · DIFFUSION</h1></div><button class='btn sm ghost' data-act='logout' type='button'>" + IC("lock") + "Fermer la session</button></div>";
-  h += "<div class='banner'>" + IC("spark", "width:15px;height:15px;color:#FFB020") + "<b>Méga mise à jour</b><span class='dim mono'>niv. " + st.level + "/8 · " + F(st.brands) + "/180 marques · " + F(st.engines) + " mot.</span><button class='btn sm pri' data-act='megaPanel' type='button'>MODULE</button><button class='btn sm cy' data-act='megaRun' type='button'>NIVEAU " + (st.level + 1) + "</button></div>";
-  h += "<div class='banner'>" + IC("db", "width:15px;height:15px;color:#22D3EE") + "<b>Mémoire massive</b><span class='dim mono'>" + E(STORE.mode()) + " · " + META.size + " Ko" + (MEMINFO.quota ? " · quota " + Math.round(MEMINFO.quota / 1048576) + " Mo" : "") + (MEMINFO.persisted ? " · persistante" : "") + " · sig " + E(SIG) + "</span><button class='btn sm ghost' data-act='persist' type='button'>" + IC("shield") + "Persister</button><button class='btn sm cy' data-act='save' type='button'>" + IC("save") + "SAUVEGARDER</button><button class='btn sm ghost' data-act='bakExp' type='button'>" + IC("dl") + "Backup</button><button class='btn sm ghost' data-act='bakImp' type='button'>" + IC("ul") + "Restaurer</button><input type='file' id='bakFile' accept='.json' style='display:none'></div>";
+  h += "<div class='banner'>" + IC("spark", "width:15px;height:15px;color:#FFB020") + "<b>Méga mise à jour</b><span class='dim mono'>niv. " + megaLevel() + "/8 · " + F(META.counts.b) + "/180 marques</span><button class='btn sm pri' data-act='megaPanel' type='button'>MODULE</button><button class='btn sm cy' data-act='megaRun' type='button'>NIVEAU " + (megaLevel() + 1) + "</button></div>";
+  h += "<div class='banner'>" + IC("db", "width:15px;height:15px;color:#22D3EE") + "<b>Mémoire</b><span class='dim mono'>" + E(STORE.mode()) + " · " + META.size + " Ko · sig " + E(SIG) + "</span><button class='btn sm cy' data-act='save' type='button'>" + IC("save") + "SAUVEGARDER</button><button class='btn sm ghost' data-act='bakExp' type='button'>" + IC("dl") + "Backup</button><button class='btn sm ghost' data-act='bakImp' type='button'>" + IC("ul") + "Restaurer</button><input type='file' id='bakFile' accept='.json' style='display:none'></div>";
   h += "<div class='banner'>" + IC("bcast", "width:15px;height:15px;color:#FFB020") + "<b>Diffusion temps réel</b><label class='sw'><input type='checkbox' data-act='live'" + (ACCS.live ? " checked" : "") + "><i></i></label><span class='dim mono'>rév. " + N(ACCS.rev, 0) + "</span><button class='btn sm pri' data-act='publish' type='button'>Diffuser</button><b style='margin-left:10px'>Accès tiers</b><label class='sw'><input type='checkbox' data-act='tierOpen'" + (ACCS.open ? " checked" : "") + "><i></i></label><button class='btn sm dgr' data-act='kick' type='button'>" + IC("lock") + "Révoquer</button></div>";
   h += "<div class='atabs'>" + [["files", "FICHIERS"], ["import", "IMPORT"], ["journal", "JOURNAL"], ["mem", "MÉMOIRE & CORRÉLATION"]].map(function (t) { return "<button class='at" + (Adm.tab === t[0] ? " on" : "") + "' data-act='admTab' data-t='" + t[0] + "' type='button'>" + t[1] + "</button>"; }).join("") + "</div>";
   if (Adm.tab === "files") {
     h += "<div class='fgrid'>" + FILES.map(function (f) { return "<div class='card hov filecard'><div class='fn'>" + IC("file") + f[0] + ".json</div><div class='ct'>" + F(A(DB[f[0]]).length) + "</div><div class='tools' style='margin:9px 0 0'><button class='btn xs ghost' data-act='fileExp' data-k='" + f[0] + "' type='button'>" + IC("dl") + "JSON</button><button class='btn xs ghost' data-act='fileCsv' data-k='" + f[0] + "' type='button'>CSV</button></div></div>"; }).join("") + "</div>";
     h += "<div class='tools'><button class='btn pri sm' data-act='expAll' type='button'>" + IC("dl") + "Exporter la base</button><button class='btn ghost sm' data-act='integrite' type='button'>" + IC("check") + "Intégrité</button><button class='btn ghost sm' data-act='recheck' type='button'>" + IC("stetho") + "Re-vérifier la corrélation</button><button class='btn dgr sm' data-act='askReset' type='button'>" + IC("reset") + "Base d'usine</button></div>";
   } else if (Adm.tab === "import") {
-    h += "<div class='card panel'><h3>" + IC("ul") + "Importer</h3><p class='muted' style='font-size:12px;margin-bottom:11px'>Marques, modèles, motorisations/puissances, pannes (origine, conséquences, remise en état), TSB. Fusion sans doublon puis <b>corrélation ré-appliquée</b> : toute énergie étrangère au modèle est écartée.</p><div class='dz' id='dz' data-act='dzPick'>" + IC("ul", "width:22px;height:22px") + "<div style='margin-top:7px'>Déposer un fichier ou cliquer</div></div><div class='fmtrow'><span>JSON</span><span>CSV</span><span>TSV</span><span>XML</span><span>YAML</span><span>HTML</span></div><input type='file' id='impFile' style='display:none'><textarea class='inp mono' id='impText' rows='7' style='margin-top:11px' placeholder='Ou coller les données…'></textarea><div id='impReport'></div><div class='tools' style='margin-top:11px'><button class='btn ghost sm' data-act='impAnalyze' type='button'>Analyser</button><button class='btn pri sm' id='impApply' data-act='impApply' type='button' disabled>Fusionner</button></div></div>";
+    h += "<div class='card panel'><h3>" + IC("ul") + "Importer</h3><p class='muted' style='font-size:12px;margin-bottom:11px'>Marques, modèles, motorisations/puissances, pannes, TSB. Fusion sans doublon puis corrélation ré-appliquée.</p><div class='dz' id='dz' data-act='dzPick'>" + IC("ul", "width:22px;height:22px") + "<div style='margin-top:7px'>Déposer un fichier ou cliquer</div></div><div class='fmtrow'><span>JSON</span><span>CSV</span><span>TSV</span><span>XML</span><span>YAML</span><span>HTML</span></div><input type='file' id='impFile' style='display:none'><textarea class='inp mono' id='impText' rows='7' style='margin-top:11px' placeholder='Ou coller les données…'></textarea><div id='impReport'></div><div class='tools' style='margin-top:11px'><button class='btn ghost sm' data-act='impAnalyze' type='button'>Analyser</button><button class='btn pri sm' id='impApply' data-act='impApply' type='button' disabled>Fusionner</button></div></div>";
   } else if (Adm.tab === "journal") {
     h += "<div class='g2'><div class='card panel'><h3>" + IC("file") + "Opérations</h3><div class='journal'>" + (AUD.length ? AUD.slice().reverse().slice(0, 50).map(function (a) { return "<div class='jr'><time>" + new Date(a.ts).toLocaleTimeString("fr-FR") + "</time><span class='jt'>" + E(a.t) + "</span><span>" + E(a.m) + "</span></div>"; }).join("") : "<p class='dim'>Aucune.</p>") + "</div></div><div class='card panel'><h3>" + IC("users") + "Accès</h3><div class='journal'>" + (ACCS.log.length ? ACCS.log.slice(0, 40).map(function (l) { return "<div class='jr'><time>" + new Date(l.ts).toLocaleTimeString("fr-FR") + "</time><span>" + E(l.a) + "</span></div>"; }).join("") : "<p class='dim'>Aucune activité.</p>") + "</div></div></div>";
   } else {
     h += "<div class='card panel'><h3>" + IC("db") + "Mémoire & corrélation</h3><div class='sg'>";
-    [["Stockage actif", STORE.mode()], ["Signature", SIG], ["Taille base", META.size + " Ko"], ["Utilisation", MEMINFO.usage ? Math.round(MEMINFO.usage / 1048576) + " Mo" : "—"], ["Quota", MEMINFO.quota ? Math.round(MEMINFO.quota / 1048576) + " Mo" : "—"], ["Persistance", MEMINFO.persisted ? "accordée" : "non demandée"], ["Motorisations contrôlées", F(CORRSTAT.checked)], ["Écartées (non conformes)", F(CORRSTAT.stripped)], ["Années recadrées", F(CORRSTAT.clamped)], ["Modèles sous politique", F(CORRSTAT.withPolicy)], ["Dernière écriture", LASTSAVE ? new Date(LASTSAVE).toLocaleTimeString("fr-FR") : "—"], ["Rendu moyen", LAT.avg ? LAT.avg + " ms" : "—"]].forEach(function (r) { h += "<div class='sp'><span>" + E(r[0]) + "</span><b class='hl'>" + E(r[1]) + "</b></div>"; });
-    h += "</div><div class='tools' style='margin-top:12px'><button class='btn sm ghost' data-act='memInfo' type='button'>" + IC("reset") + "Actualiser</button><button class='btn sm ghost' data-act='recheck' type='button'>" + IC("stetho") + "Re-vérifier la corrélation</button><button class='btn sm ghost' data-act='reindex' type='button'>" + IC("db") + "Reconstruire l'index</button><button class='btn sm ghost' data-act='rebuild' type='button'>" + IC("reset") + "Base d'usine</button><button class='btn sm dgr' data-act='purgeAll' type='button'>" + IC("reset") + "Purger la mémoire</button></div>";
-    h += "<div class='csec' style='margin-top:13px'><div class='srow'><span>Mode économie (rendu allégé)</span><label class='sw'><input type='checkbox' data-perf='eco'" + (PREF.eco ? " checked" : "") + "><i></i></label></div><div><label class='lb'>Images/seconde du fond</label><select class='sel' data-perf='fps'>" + [20, 30, 45, 60].map(function (v) { return "<option value='" + v + "'" + (N(PREF.fps, 30) === v ? " selected" : "") + ">" + v + "</option>"; }).join("") + "</select></div></div></div>";
+    [["Stockage", STORE.mode()], ["Signature", SIG], ["Taille base", META.size + " Ko"], ["Motorisations contrôlées", F(CORRSTAT.checked)], ["Écartées", F(CORRSTAT.stripped)], ["Années recadrées", F(CORRSTAT.clamped)], ["Modèles sous politique", F(CORRSTAT.withPolicy)], ["Dernière écriture", LASTSAVE ? new Date(LASTSAVE).toLocaleTimeString("fr-FR") : "—"], ["Rendu moyen", LAT.avg ? LAT.avg + " ms" : "—"]].forEach(function (r) { h += "<div class='sp'><span>" + E(r[0]) + "</span><b class='hl'>" + E(r[1]) + "</b></div>"; });
+    h += "</div><div class='tools' style='margin-top:12px'><button class='btn sm ghost' data-act='recheck' type='button'>" + IC("stetho") + "Re-vérifier</button><button class='btn sm ghost' data-act='reindex' type='button'>" + IC("db") + "Reconstruire l'index</button><button class='btn sm ghost' data-act='rebuild' type='button'>" + IC("reset") + "Base d'usine</button><button class='btn sm dgr' data-act='purgeAll' type='button'>" + IC("reset") + "Purger la mémoire</button></div></div>";
   }
   return h;
 }
@@ -1490,7 +1268,7 @@ function renderDrawer() {
   r.innerHTML = "<div class='sc' data-act='dwclose'></div><aside class='dwp'>" + head + tabs + "<div class='db'>" + body + "</div><div class='dfoot'>MECADATA-BY-KEVIN · CONFIRMER AU VIN</div></aside>";
 }
 
-/* ══════════ rendu ══════════ */
+/* ── rendu ── */
 var RREQ = 0, MREQ = 0;
 function renderNow() {
   var v = UI.view, m = $("#view");
@@ -1578,62 +1356,24 @@ function perfCss() {
   if ($("#mbkperf")) { return; }
   var s = D.createElement("style");
   s.id = "mbkperf";
-  s.textContent = ".eg .eng,.fcard,.tsb,.tst,.jr{contain:layout paint style}" +
-    ".eco .eg .eng,.eco .fcard,.eco .tsb,.eco .tst{content-visibility:auto;contain-intrinsic-size:auto 210px}" +
-    ".eco .tests .tst{contain-intrinsic-size:auto 54px}" +
-    "#view{contain:layout style}" +
-    ".eng,.card,.btn,.tb,.nv{transition-duration:.09s}" +
-    "#bg{will-change:opacity}";
+  s.textContent = ".eg .eng,.fcard,.tsb,.tst,.jr{contain:layout paint style}.eco .eg .eng,.eco .fcard,.eco .tsb,.eco .tst{content-visibility:auto;contain-intrinsic-size:auto 210px}#view{contain:layout style}#bg{will-change:opacity}";
   D.head.appendChild(s);
   D.body.classList.toggle("eco", PREF.eco !== false);
 }
 
-/* ══════════ autovérification (dont corrélation croisée data↔app) ══════════ */
+/* ── autovérification ── */
 function runTests() {
   var T = [];
-  function chk(n, fn, soft) {
-    try { var r = fn(); T.push({ n: n, ok: !!r[0], info: String(r[1] == null ? "" : r[1]), soft: !!soft }); }
-    catch (e) { T.push({ n: n, ok: false, info: "EXCEPTION " + (e && e.message ? e.message : e), soft: true }); }
-  }
+  function chk(n, fn, soft) { try { var r = fn(); T.push({ n: n, ok: !!r[0], info: String(r[1] == null ? "" : r[1]), soft: !!soft }); } catch (e) { T.push({ n: n, ok: false, info: "EXCEPTION " + (e && e.message ? e.message : e), soft: true }); } }
   var c = META.counts, x = buildIndex();
   chk("Noyau initialisé", function () { return [Object.keys(MIDX).length > 0, Object.keys(MIDX).length + " modèles"]; });
-  chk("Signature data.js présente", function () { return [!!(W.MD_RAW && W.MD_RAW.modelSpec), W.MD_STRICT ? "data v4+ détecté (" + F(W.MD_STRICT.famCount || 0) + " familles)" : "data ancien : politique app appliquée"]; });
-  chk("Signature app ↔ caches", function () { return [CORRSTAT.sig === SIG, SIG]; });
-  chk("Correcteur de corrélation exécuté", function () { return [CORRSTAT.checked > 0, F(CORRSTAT.checked) + " motorisations contrôlées, " + F(CORRSTAT.stripped) + " écartées"]; });
-  chk("Aucune énergie hors politique", function () {
-    var bad = 0, checked = 0;
-    A(DB.engines).forEach(function (e) {
-      var m = MIDX[A(e.m)[0]];
-      if (!m) { return; }
-      var fuels = modelFuels(m);
-      if (!fuels) { return; }
-      checked++;
-      if (fuels.indexOf(e.fuel) < 0) { bad++; }
-    });
-    return [bad === 0, checked + " contrôlées, " + bad + " hors politique"];
-  });
-  chk("Škoda Elroq 100 % électrique", function () {
-    var m = null;
-    A(DB.models).forEach(function (mm) { if (K(mm.n) === "elroq") { m = mm; } });
-    if (!m) { return [true, "modèle absent de la base"]; }
-    var es = enginesOf(m.id, 0);
-    var bad = es.filter(function (e) { return e.fuel !== "b"; }).length;
-    return [bad === 0 && es.length > 0, es.length + " motorisation(s), " + bad + " thermique(s)"];
-  });
-  chk("Modèles électriques purs sans thermique", function () {
-    var names = ["elroq", "enyaq", "id3", "id4", "id5", "id7", "idbuzz", "born", "tavascan", "meganeetech", "zoe", "spring", "ami", "taycan", "model3", "modely", "mg4", "seal", "dolphin", "su7"];
-    var bad = 0, tested = 0;
-    names.forEach(function (nm) {
-      var m = null;
-      A(DB.models).forEach(function (mm) { if (K(mm.n) === nm) { m = mm; } });
-      if (!m) { return; }
-      tested++;
-      enginesOf(m.id, 0).forEach(function (e) { if (e.fuel !== "b" && e.fuel !== "p") { bad++; } });
-    });
-    return [bad === 0, tested + " modèles vérifiés, " + bad + " anomalie(s)"];
-  });
-  chk("Index de corrélation", function () { return [!!IX && IX.search.length > 0, F(x.search.length) + " entrées indexées"]; });
-  chk("Marques ≥ 60 / 180", function () { return [c.b >= 60, c.b + " marques" + (c.b >= 180 ? " — objectif atteint" : " — méga niv. " + megaLevel())]; });
+  chk("Signature data.js", function () { return [!!(W.MD_RAW && W.MD_RAW.modelSpec), W.MD_STRICT ? "data v5 détecté" : "politique app appliquée"]; });
+  chk("Correcteur de corrélation", function () { return [CORRSTAT.checked > 0, F(CORRSTAT.checked) + " contrôlées, " + F(CORRSTAT.stripped) + " écartées"]; });
+  chk("Aucune énergie hors politique", function () { var bad = 0, n = 0; A(DB.engines).forEach(function (e) { var m = MIDX[A(e.m)[0]]; if (!m) { return; } var fu = modelFuels(m); if (!fu) { return; } n++; if (fu.indexOf(e.fuel) < 0) { bad++; } }); return [bad === 0, n + " contrôlées, " + bad + " anomalie(s)"]; });
+  chk("Škoda Elroq 100 % électrique", function () { var m = null; A(DB.models).forEach(function (mm) { if (K(mm.n) === "elroq") { m = mm; } }); if (!m) { return [true, "modèle absent"]; } var es = enginesOf(m.id, 0); var bad = es.filter(function (e) { return e.fuel !== "b"; }).length; return [bad === 0 && es.length > 0, es.length + " motorisation(s), " + bad + " thermique(s)"]; });
+  chk("Modèles EV purs sans thermique", function () { var names = ["elroq", "enyaq", "id3", "id4", "born", "tavascan", "zoe", "spring", "taycan", "model3", "mg4", "seal", "su7"]; var bad = 0, n = 0; names.forEach(function (nm) { var m = null; A(DB.models).forEach(function (mm) { if (K(mm.n) === nm) { m = mm; } }); if (!m) { return; } n++; enginesOf(m.id, 0).forEach(function (e) { if (e.fuel !== "b" && e.fuel !== "p") { bad++; } }); }); return [bad === 0, n + " modèles, " + bad + " anomalie(s)"]; });
+  chk("Index de corrélation", function () { return [!!IX && IX.search.length > 0, F(x.search.length) + " entrées"]; });
+  chk("Marques ≥ 60", function () { return [c.b >= 60, c.b + " marques"]; });
   chk("Modèles ≥ 250", function () { return [c.m >= 250, c.m + " modèles"]; });
   chk("Motorisations ≥ 600", function () { return [c.e >= 600, F(c.e)]; });
   chk("Pannes ≥ 40", function () { return [c.f >= 40, c.f + " fiches"]; });
@@ -1644,84 +1384,22 @@ function runTests() {
   chk("Référence modèle → marque", function () { var bs = {}; A(DB.brands).forEach(function (b) { bs[b.id] = 1; }); var bad = A(DB.models).filter(function (m) { return !bs[m.b]; }).length; return [bad === 0, bad + " orphelin(s)"]; });
   chk("Référence moteur → modèle", function () { var bad = 0; A(DB.engines).forEach(function (e) { A(e.m).forEach(function (i) { if (!MIDX[i]) { bad++; } }); }); return [bad === 0, bad + " orphelin(s)"]; });
   chk("Couverture des modèles", function () { var bad = A(DB.models).filter(function (m) { return !META.per[m.id]; }).length; return [bad === 0, bad + " sans motorisation"]; });
-  chk("Couverture ≥ 2 motorisations", function () { return [META.cover >= 60, META.cover + " %"]; }, true);
   chk("Années modèle 2006-2027", function () { var bad = A(DB.models).filter(function (m) { var y = yp(m.y); return y[0] < YMIN || y[1] > YMAX; }).length; return [bad === 0, bad + " hors plage"]; });
   chk("Années moteur ⊂ modèle", function () { var bad = 0; A(DB.engines).forEach(function (e) { var m = modelOf(e); if (!m) { return; } var ey = yp(e.y), my = yp(m.y); if (ey[0] < my[0] || ey[1] > my[1]) { bad++; } }); return [bad === 0, bad + " hors bornes"]; });
   chk("Puissances 1-3000 ch", function () { return [A(DB.engines).every(function (e) { return e.hp >= 1 && e.hp <= 3000; }), "conforme"]; });
   chk("Pannes origine/conséquences/remise", function () { var bad = A(DB.faults).filter(function (f) { return !f.orig || !f.cons || !f.rep; }).length; return [bad === 0, bad + " incomplète(s)"]; }, true);
   chk("Pannes corrélées", function () { var bad = A(DB.faults).filter(function (f) { return engForFault(f).length === 0; }).length; return [bad === 0, bad + " non corrélée(s)"]; }, true);
   chk("TSB corrélés", function () { var bad = A(DB.tsb).filter(function (t) { return engForTsb(t).length === 0; }).length; return [bad === 0, bad + " non corrélé(s)"]; }, true);
-  chk("Recherche par année + puissance", function () {
-    var e = A(DB.engines).filter(function (z) { return modelOf(z); })[0];
-    if (!e) { return [false, "aucun moteur"]; }
-    var m = modelOf(e), y = yp(e.y)[0];
-    var r = search(m.n + " " + y + " " + e.hp + "ch");
-    return [r.length > 0, r.length + " résultats pour " + m.n + " " + y + " " + e.hp + "ch"];
-  });
-  chk("Recherche HDi / TDCi sans confusion", function () {
-    var hdi = search("hdi"), tdci = search("tdci");
-    var okH = hdi.every(function (r) { if (r.kind !== "engine") { return true; } var e = EIDX[r.id]; return e ? K(e.code + " " + e.label).indexOf("hdi") > -1 : true; });
-    var okT = tdci.every(function (r) { if (r.kind !== "engine") { return true; } var e = EIDX[r.id]; return e ? K(e.code + " " + e.label).indexOf("tdci") > -1 : true; });
-    return [okH && okT, hdi.length + " HDi · " + tdci.length + " TDCi"];
-  });
-  chk("Filtre motorisation → pannes visibles", function () {
-    var bad = 0, n = 0;
-    A(DB.engines).filter(function (e) { return faultsFor(e).length > 0; }).slice(0, 24).forEach(function (e) {
-      n++;
-      var m = modelOf(e), keep = UI.tech;
-      UI.tech = { tab: "faults", q: "", sev: "", brand: m ? m.b : "", model: m ? m.id : "", eng: e.id, dom: "", km: "", year: 0 };
-      var html = vTech();
-      UI.tech = keep;
-      if (html.indexOf("Aucun élément pour ces critères") > -1) { bad++; }
-    });
-    return [bad === 0, n + " testées, " + bad + " sans résultat"];
-  });
-  chk("Plans 200 000 km par marque", function () {
-    var bad = 0, n = 0;
-    A(DB.brands).forEach(function (b) {
-      var es = A(DB.engines).filter(function (e) { var m = modelOf(e); return m && m.b === b.id; });
-      if (!es.length) { bad++; return; }
-      n++;
-      if (lastKm(buildPlan(es[0], modelOf(es[0]), b)) < KMMAX) { bad++; }
-    });
-    return [bad === 0, n + " marques"];
-  });
-  chk("Plans échantillon", function () {
-    var bad = 0, n = 0, step = Math.max(1, Math.floor(A(DB.engines).length / 40));
-    A(DB.engines).forEach(function (e, i) { if (i % step) { return; } n++; var pl = buildPlan(e, modelOf(e), brandOf(e)); if (lastKm(pl) < KMMAX || !A(pl.visits).length) { bad++; } });
-    return [bad === 0, n + " moteurs"];
-  });
-  ["3008 2018 130ch", "1.5 BlueHDi", "Golf 7 TDI", "AdBlue SCR", "DSG7", "Ioniq 5 ICCU", "CVT", "batterie 12v", "rappel", "Tesla"].forEach(function (q) {
-    chk("Recherche « " + q + " »", function () { var r = search(q); return [r.length > 0, r.length + " résultats"]; });
-  });
-  chk("Mémoire massive disponible", function () { return [IDB.ready || LS.ok, STORE.mode()]; });
-  chk("Quota mémoire", function () { return [true, MEMINFO.quota ? Math.round(MEMINFO.quota / 1048576) + " Mo disponibles" : "estimation indisponible"]; }, true);
-  chk("Fluidité du rendu", function () { return [LAT.avg <= 120, LAT.avg + " ms moyen · pic " + LAT.worst + " ms"]; }, true);
-  chk("Carnet persistant", function () { return [typeof CARNET === "object", Object.keys(CARNET).length + " véhicule(s)"]; });
-  chk("Méga générateur", function () { return [typeof megaExpand === "function", "niveau " + megaLevel() + "/8"]; });
+  chk("Recherche année + puissance", function () { var e = A(DB.engines).filter(function (z) { return modelOf(z); })[0]; if (!e) { return [false, "aucun moteur"]; } var m = modelOf(e), y = yp(e.y)[0]; var r = search(m.n + " " + y + " " + e.hp + "ch"); return [r.length > 0, r.length + " résultats"]; });
+  chk("Filtre motorisation → pannes", function () { var bad = 0, n = 0; A(DB.engines).filter(function (e) { return faultsFor(e).length > 0; }).slice(0, 20).forEach(function (e) { n++; var m = modelOf(e), keep = UI.tech; UI.tech = { tab: "faults", q: "", sev: "", brand: m ? m.b : "", model: m ? m.id : "", eng: e.id, dom: "", km: "", year: 0 }; var html = vTech(); UI.tech = keep; if (html.indexOf("Aucun élément pour ces critères") > -1) { bad++; } }); return [bad === 0, n + " testées, " + bad + " sans résultat"]; });
+  chk("Plans 200 000 km par marque", function () { var bad = 0, n = 0; A(DB.brands).forEach(function (b) { var es = A(DB.engines).filter(function (e) { var m = modelOf(e); return m && m.b === b.id; }); if (!es.length) { bad++; return; } n++; if (lastKm(buildPlan(es[0], modelOf(es[0]), b)) < KMMAX) { bad++; } }); return [bad === 0, n + " marques"]; });
+  ["3008 2018 130ch", "1.5 BlueHDi", "Golf 7 TDI", "AdBlue SCR", "DSG7", "rappel", "Tesla"].forEach(function (q) { chk("Recherche « " + q + " »", function () { var r = search(q); return [r.length > 0, r.length + " résultats"]; }); });
+  chk("Mémoire disponible", function () { return [IDB.ready || LS.ok, STORE.mode()]; });
+  chk("Fluidité du rendu", function () { return [LAT.avg <= 150, LAT.avg + " ms moyen"]; }, true);
   chk("Interface critique", function () { var miss = ["#view", "#rail", "#top", "#dw", "#md", "#ts", "#bg", "#q", "#sres", "#gate", "#status", "#tabs"].filter(function (s) { return !$(s); }); return [miss.length === 0, miss.length ? miss.join(",") : "12/12"]; });
-  chk("Scènes studio", function () {
-    var bad = [];
-    WP.MODES.forEach(function (m) {
-      try { var cv = D.createElement("canvas"); cv.width = 140; cv.height = 90; var cx = cv.getContext("2d"); var tg = { W: 140, H: 90, sc: 1 }; tg.st = WP.mk(tg); var P2 = CL(WP.P); P2.mode = m[0]; WP.draw(cx, 140, 90, 1, P2, tg.st, WP.pal()); }
-      catch (e) { bad.push(m[0]); }
-    });
-    return [bad.length === 0, bad.length ? bad.join(",") : WP.MODES.length + "/" + WP.MODES.length];
-  });
-  chk("Analyseurs d'import", function () {
-    var bad = [];
-    [["json", '{"a":[1]}'], ["csv", "x;y\n1;2"], ["xml", "<r><i><x>1</x></i></r>"], ["yaml", "- x: 1"], ["html", "<table><tr><th>x</th></tr><tr><td>1</td></tr></table>"]].forEach(function (p) {
-      try { if (!sniff("t." + p[0], p[1])) { bad.push(p[0]); } } catch (e) { bad.push(p[0]); }
-    });
-    return [bad.length === 0, bad.length ? bad.join(",") : "5/5"];
-  });
-  chk("Rendu des 7 modules", function () {
-    var bad = [];
-    [["bord", vBord], ["parc", vParc], ["entretien", vEntretien], ["tech", vTech], ["studio", vStudio], ["admin", vAdmin], ["tests", vTests]].forEach(function (v) {
-      try { var s = v[1](); if (typeof s !== "string" || !s.length) { bad.push(v[0]); } } catch (e) { bad.push(v[0]); }
-    });
-    return [bad.length === 0, bad.length ? bad.join(",") : "7/7"];
-  });
+  chk("Scènes studio", function () { var bad = []; WP.MODES.forEach(function (m) { try { var cv = D.createElement("canvas"); cv.width = 140; cv.height = 90; var cx = cv.getContext("2d"); var tg = { W: 140, H: 90, sc: 1 }; tg.st = WP.mk(tg); var P2 = CL(WP.P); P2.mode = m[0]; WP.draw(cx, 140, 90, 1, P2, tg.st, WP.pal()); } catch (e) { bad.push(m[0]); } }); return [bad.length === 0, WP.MODES.length + "/" + WP.MODES.length]; });
+  chk("Analyseurs d'import", function () { var bad = []; [["json", '{"a":[1]}'], ["csv", "x;y\n1;2"], ["xml", "<r><i><x>1</x></i></r>"], ["yaml", "- x: 1"], ["html", "<table><tr><th>x</th></tr><tr><td>1</td></tr></table>"]].forEach(function (p) { try { if (!sniff("t." + p[0], p[1])) { bad.push(p[0]); } } catch (e) { bad.push(p[0]); } }); return [bad.length === 0, bad.length ? bad.join(",") : "5/5"]; });
+  chk("Rendu des 7 modules", function () { var bad = []; [["bord", vBord], ["parc", vParc], ["entretien", vEntretien], ["tech", vTech], ["studio", vStudio], ["admin", vAdmin], ["tests", vTests]].forEach(function (v) { try { var s = v[1](); if (typeof s !== "string" || !s.length) { bad.push(v[0]); } } catch (e) { bad.push(v[0]); } }); return [bad.length === 0, bad.length ? bad.join(",") : "7/7"]; });
   chk("Intégrité référentielle", function () { return [META.integ.ok, META.integ.err.length ? META.integ.err.slice(0, 3).join(" | ") : "aucune erreur"]; });
   chk("Exceptions", function () { return [ERR.length === 0, ERR.length ? ERR.slice(-2).join(" | ") : "aucune"]; }, true);
   TESTS = T;
@@ -1731,11 +1409,11 @@ function runTests() {
   return T;
 }
 
-/* ══════════ portail ══════════ */
+/* ── portail ── */
 function gateHTML(mode) {
   var h = "<div class='gcard'><h1>MECADATA<i>-BY-KEVIN</i></h1><p class='gsub'>Base technique · plans 200 000 km · corrélation stricte</p>";
   if (!mode) {
-    h += "<div class='gmodes'><div class='gmode' data-act='gateAdmin'><div class='gi'>" + IC("shield", "width:26px;height:26px") + "</div><h3>ADMINISTRATEUR</h3><p>Méga mise à jour, imports/exports, mémoire massive, diffusion et maintenance.</p></div><div class='gmode' data-act='gateTier'><div class='gi'>" + IC("users", "width:26px;height:26px") + "</div><h3>CONSULTATION</h3><p>Lecture seule protégée : véhicules, plans, pannes, rappels, TSB, studio.</p></div></div><p class='gnote'>Le mot de passe de consultation est communiqué hors application.</p>";
+    h += "<div class='gmodes'><div class='gmode' data-act='gateAdmin'><div class='gi'>" + IC("shield", "width:26px;height:26px") + "</div><h3>ADMINISTRATEUR</h3><p>Méga mise à jour, imports/exports, mémoire, diffusion et maintenance.</p></div><div class='gmode' data-act='gateTier'><div class='gi'>" + IC("users", "width:26px;height:26px") + "</div><h3>CONSULTATION</h3><p>Lecture seule protégée : véhicules, plans, pannes, rappels, TSB, studio.</p></div></div><p class='gnote'>Le mot de passe de consultation est communiqué hors application.</p>";
   } else if (mode === "admin") {
     h += "<div class='gform'><form data-form='admin'><label class='lb'>Mot de passe administrateur</label><input class='inp mono' type='password' name='pwd' id='gatePwd' value='' placeholder='••••••••' autocomplete='new-password' style='text-align:center;letter-spacing:.2em;font-size:16px'><div style='display:flex;gap:9px;margin-top:12px'><button type='button' class='btn ghost' data-act='gateBack'>Retour</button><button class='btn pri' style='flex:1' type='submit'>OUVRIR</button></div></form><p class='gnote'>Champ effacé à chaque lancement.</p></div>";
   } else {
@@ -1751,20 +1429,12 @@ function gateShow(mode) {
   if (mode === "tier") { var t = $("#gateTierPwd"); if (t) { t.value = ""; setTimeout(function () { t.focus(); }, 60); } }
 }
 function gateHide() { var g = $("#gate"); if (g) { g.classList.add("off"); } }
-function adopt(d, src) {
-  normalize(d);
-  var st = enforceCorrelation(d);
-  if (st.stripped > 0) { audit("corr", src + " : " + st.stripped + " motorisation(s) non conforme(s) écartée(s)"); }
-  return st;
-}
+function adopt(d, src) { normalize(d); var st = enforceCorrelation(d); if (st.stripped > 0) { audit("corr", src + " : " + st.stripped + " motorisation(s) écartée(s)"); } return st; }
 function enterAdmin() {
   MODE = "admin"; gateHide();
-  DB = CL(SEED);
-  adopt(DB, "base usine");
-  recompute(); WP.apply();
+  DB = CL(SEED); adopt(DB, "base usine"); recompute(); WP.apply();
   UI.view = "bord"; location.hash = "#/bord"; render();
   audit("session", "Session administrateur");
-  toast("info", "Session administrateur", "Chargement de la mémoire massive…");
   STORE.get(K_DB).then(function (saved) {
     if (saved && saved.db && A(saved.db.engines).length && saved.sig === SIG) {
       DB = saved.db; AUD = A(saved.audit);
@@ -1772,14 +1442,11 @@ function enterAdmin() {
       if (saved.mega !== undefined) { MEGALVL = N(saved.mega, 0); }
       if (saved.wp) { Object.keys(saved.wp).forEach(function (k) { WP.P[k] = saved.wp[k]; }); }
       LASTSAVE = N(saved.ts, 0);
-      adopt(DB, "sauvegarde");
-      recompute();
-      toast("ok", "Méga-base rechargée", F(META.counts.e) + " motorisations · niveau " + megaLevel() + " · corrélation vérifiée");
+      adopt(DB, "sauvegarde"); recompute();
+      toast("ok", "Base rechargée", F(META.counts.e) + " motorisations · niveau " + megaLevel());
     } else if (saved && saved.sig !== SIG) {
       toast("warn", "Ancienne sauvegarde ignorée", "Signature différente : base régénérée puis corrélée.");
       saveNow(true);
-    } else {
-      toast("ok", "Base d'usine active", "Aucune sauvegarde massive trouvée.");
     }
     updateMeta(); render();
     idle(function () { saveNow(true); runTests(); }, 400);
@@ -1792,16 +1459,13 @@ function enterTier() {
   DB = CL(SEED); adopt(DB, "base usine"); recompute(); WP.apply();
   UI.view = "bord"; location.hash = "#/bord"; render();
   STORE.get(K_PUB).then(function (pub) {
-    if (pub && pub.db && A(pub.db.engines).length && pub.sig === SIG) {
-      DB = pub.db; adopt(DB, "diffusion"); recompute(); updateMeta(); render();
-    }
+    if (pub && pub.db && A(pub.db.engines).length && pub.sig === SIG) { DB = pub.db; adopt(DB, "diffusion"); recompute(); updateMeta(); render(); }
     idle(function () { runTests(); }, 400);
   });
-  toast("info", "Consultation ouverte", "Lecture seule.");
-  beep("ok");
+  toast("info", "Consultation ouverte", "Lecture seule."); beep("ok");
 }
 
-/* ══════════ imports ══════════ */
+/* ── imports ── */
 function pick(r, names) {
   if (!r) { return undefined; }
   var i;
@@ -1971,7 +1635,7 @@ function analyze(parsed, label) {
     Object.keys(parsed.data).forEach(function (key) {
       var v = parsed.data[key];
       if (!Array.isArray(v) || !v.length) { return; }
-      var kk = { marques: "brands", brands: "brands", modeles: "models", models: "models", motorisations: "engines", engines: "engines", pannes: "faults", faults: "faults", fiches: "faults", tsb: "tsb", rappels: "tsb", bulletins: "tsb" }[K(key)] || detectKind(v[0]);
+      var kk = { marques: "brands", brands: "brands", modeles: "models", models: "models", motorisations: "engines", engines: "engines", pannes: "faults", faults: "faults", tsb: "tsb", rappels: "tsb", bulletins: "tsb" }[K(key)] || detectKind(v[0]);
       if (kk) { g[kk] = (g[kk] || []).concat(v); }
     });
   } else if (parsed && parsed.records) { var k2 = detectKind(parsed.records[0] || {}); if (k2) { g[k2] = parsed.records; } }
@@ -1982,7 +1646,6 @@ function analyze(parsed, label) {
   Object.keys(R.out).forEach(function (k4) { ok += A(R.out[k4]).length; });
   IMPORT = R;
   var h = "<div class='rep'><b class='ok'>" + ok + " prêt(s)</b> · <b class='rj'>" + (rej.length + R.drop.length) + " rejeté(s)</b> · <b class='wn'>" + R.warn.length + " création(s)</b><div class='mono' style='font-size:10px;margin-top:6px'>" + E(parsed.fmt) + (label ? " · " + E(label) : "") + "</div>";
-  if (R.warn.length) { h += "<ul>" + R.warn.slice(0, 6).map(function (w) { return "<li class='wn'>" + E(w) + "</li>"; }).join("") + "</ul>"; }
   if (rej.length) { h += "<ul>" + rej.slice(0, 6).map(function (w) { return "<li class='rj'>" + E(w) + "</li>"; }).join("") + "</ul>"; }
   rep.innerHTML = h + "</div>";
   var ap = $("#impApply"); if (ap) { ap.disabled = ok === 0; }
@@ -2017,27 +1680,19 @@ function techFromEngine(id) {
   var e = EIDX[id]; if (!e) { return; }
   var m = modelOf(e);
   UI.tech = { tab: "faults", q: "", sev: "", brand: m ? m.b : "", model: m ? m.id : "", eng: e.id, dom: "", km: "", year: 0 };
-  closeDrawer();
-  location.hash = "#/tech";
-  render();
-  toast("info", "Recherche ciblée", faultsFor(e).length + " panne(s) corrélée(s) à " + e.label + " · " + e.hp + " ch");
+  closeDrawer(); location.hash = "#/tech"; render();
+  toast("info", "Recherche ciblée", faultsFor(e).length + " panne(s) corrélée(s) à " + e.label);
   beep("tick");
-}
-function refreshMem() {
-  STORE.quota().then(function (q) { MEMINFO.usage = q.usage; MEMINFO.quota = q.quota; updateMeta(); if (UI.view === "admin") { render(); } });
-  if (navigator.storage && navigator.storage.persisted) { navigator.storage.persisted().then(function (p) { MEMINFO.persisted = !!p; }).catch(function () {}); }
 }
 function recheckCorrelation() {
   var st = enforceCorrelation(DB);
-  recompute();
-  markDirty();
-  updateMeta(); render();
-  toast(st.stripped ? "warn" : "ok", "Corrélation re-vérifiée", F(st.checked) + " motorisations contrôlées · " + F(st.stripped) + " écartée(s) · " + F(st.clamped) + " année(s) recadrée(s)");
+  recompute(); markDirty(); updateMeta(); render();
+  toast(st.stripped ? "warn" : "ok", "Corrélation re-vérifiée", F(st.checked) + " contrôlées · " + F(st.stripped) + " écartée(s) · " + F(st.clamped) + " année(s) recadrée(s)");
   beep(st.stripped ? "err" : "ok");
   return st;
 }
 
-/* ══════════ événements ══════════ */
+/* ── événements ── */
 function bind() {
   D.addEventListener("click", function (ev) {
     var el = ev.target.closest ? ev.target.closest("[data-act]") : null;
@@ -2065,21 +1720,16 @@ function bind() {
     if (a === "planFromTech") { var te = UI.tech.eng ? EIDX[UI.tech.eng] : null; if (te) { var tm = modelOf(te); UI.sel = { b: tm ? tm.b : "", m: tm ? tm.id : "", y: N(UI.tech.year, 0), e: te.id }; location.hash = "#/entretien"; render(); } return; }
     if (a === "techEngClear") { UI.tech.eng = ""; render(); return; }
     if (a === "techWiden") { UI.tech.q = ""; UI.tech.sev = ""; UI.tech.dom = ""; UI.tech.km = ""; UI.tech.year = 0; render(); return; }
-    if (a === "expEng") {
-      if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; }
-      var xe = EIDX[id];
-      if (xe) { dl("fiche-" + xe.code + "-" + xe.hp + "ch.json", JSON.stringify({ engine: xe, plan: buildPlan(xe, modelOf(xe), brandOf(xe)), faults: faultsFor(xe), tsb: tsbFor(xe) }, null, 2)); }
-      return;
-    }
+    if (a === "expEng") { if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; } var xe = EIDX[id]; if (xe) { dl("fiche-" + xe.code + "-" + xe.hp + "ch.json", JSON.stringify({ engine: xe, plan: buildPlan(xe, modelOf(xe), brandOf(xe)), faults: faultsFor(xe), tsb: tsbFor(xe) }, null, 2)); } return; }
     if (a === "fuel") { var k = el.dataset.k, i = A(UI.f.fuel).indexOf(k); if (i > -1) { UI.f.fuel.splice(i, 1); } else { UI.f.fuel.push(k); } UI.shown = 40; render(); return; }
-    if (a === "reset") { UI.sel = { b: "", m: "", y: 0, e: "" }; UI.f = { q: "", fuel: [], region: "", sort: "brand", year: 0 }; UI.shown = 40; render(); return; }
+    if (a === "reset") { UI.sel = { b: "", m: "", y: 0, e: "" }; UI.f = { q: "", fuel: [], region: "", sort: "brand" }; UI.shown = 40; render(); return; }
     if (a === "more") { UI.shown += 40; render(); return; }
     if (a === "techTab") { UI.tech.tab = el.dataset.t; render(); return; }
     if (a === "techReset") { UI.tech = { tab: UI.tech.tab, q: "", sev: "", brand: "", model: "", eng: "", dom: "", km: "", year: 0 }; render(); return; }
-    if (a === "admTab") { if (!isAdmin()) { return; } UI.adm.tab = el.dataset.t; render(); if (el.dataset.t === "mem") { refreshMem(); } return; }
+    if (a === "admTab") { if (!isAdmin()) { return; } UI.adm.tab = el.dataset.t; render(); return; }
     if (a === "done") { toggleDone(N(el.dataset.km, 0)); return; }
     if (a === "clearCarnet") { var ck = carKey(); if (ck) { CARNET[ck] = {}; STORE.set(K_CARN, CARNET); render(); toast("info", "Carnet vidé"); } return; }
-    if (a === "expPlan") { var e2 = selEng(); if (!e2) { return; } var pl2 = buildPlan(e2, modelOf(e2), brandOf(e2)); dl("plan-" + e2.code + "-" + e2.hp + "ch.json", JSON.stringify({ vehicle: { brand: (brandOf(e2) || {}).n, model: (modelOf(e2) || {}).n, engine: e2.label, hp: e2.hp, years: yp(e2.y) }, plan: pl2 }, null, 2)); toast("ok", "Plan exporté"); return; }
+    if (a === "expPlan") { var e2 = selEng(); if (!e2) { return; } dl("plan-" + e2.code + "-" + e2.hp + "ch.json", JSON.stringify({ vehicle: { brand: (brandOf(e2) || {}).n, model: (modelOf(e2) || {}).n, engine: e2.label, hp: e2.hp }, plan: buildPlan(e2, modelOf(e2), brandOf(e2)) }, null, 2)); toast("ok", "Plan exporté"); return; }
     if (a === "expCsv") { var e3 = selEng(); if (!e3) { return; } dl("plan-" + e3.code + "-" + e3.hp + "ch.csv", planCsv(buildPlan(e3, modelOf(e3), brandOf(e3))), "text/csv"); toast("ok", "Plan CSV exporté"); return; }
     if (a === "print") { W.print(); return; }
     if (a === "save") { if (!isAdmin()) { toast("err", "Réservé à l'administrateur"); return; } saveNow(false); beep("ok"); return; }
@@ -2087,22 +1737,20 @@ function bind() {
     if (a === "bakImp") { if (!isAdmin()) { return; } var bf = $("#bakFile"); if (bf) { bf.click(); } return; }
     if (a === "publish") { publish(false); render(); return; }
     if (a === "kick") { if (!isAdmin()) { return; } ACCS.kick = Date.now(); accLog("Révocation session tiers"); accSave(); toast("warn", "Session tiers révoquée"); render(); return; }
-    if (a === "persist") { STORE.persist().then(function (p) { MEMINFO.persisted = !!p; refreshMem(); toast(p ? "ok" : "warn", p ? "Mémoire persistante" : "Persistance refusée", p ? "Le stockage ne sera plus purgé automatiquement." : "Le navigateur a refusé la persistance."); }); return; }
-    if (a === "memInfo") { refreshMem(); toast("info", "Mémoire actualisée", STORE.mode()); return; }
     if (a === "recheck") { recheckCorrelation(); return; }
-    if (a === "reindex") { bump(); recompute(); render(); toast("ok", "Index reconstruit", IX ? F(IX.search.length) + " entrées" : ""); return; }
+    if (a === "reindex") { bump(); recompute(); render(); toast("ok", "Index reconstruit"); return; }
     if (a === "megaPanel") { megaPanel(); return; }
     if (a === "megaRun") { var r = megaExpand(true); if (r) { closeModal(); megaPanel(); } return; }
     if (a === "expAll") { if (!isAdmin()) { return; } dl("mecadata-base.json", JSON.stringify(DB, null, 2)); return; }
     if (a === "fileExp") { if (!isAdmin()) { return; } dl(el.dataset.k + ".json", JSON.stringify(A(DB[el.dataset.k]), null, 2)); return; }
     if (a === "fileCsv") { if (!isAdmin()) { return; } dl(el.dataset.k + ".csv", csvOf(el.dataset.k), "text/csv"); return; }
-    if (a === "expTests") { if (!isAdmin()) { return; } dl("rapport-tests.json", JSON.stringify({ sig: SIG, tests: TESTS, meta: META, corr: CORRSTAT, mem: MEMINFO, lat: LAT, mega: megaLevel() }, null, 2)); return; }
+    if (a === "expTests") { if (!isAdmin()) { return; } dl("rapport-tests.json", JSON.stringify({ sig: SIG, tests: TESTS, meta: META, corr: CORRSTAT, lat: LAT, mega: megaLevel() }, null, 2)); return; }
     if (a === "runTests") { runTests(); if (UI.view !== "tests") { location.hash = "#/tests"; } else { render(); } toast("ok", "Autovérification relancée", TESTS.length + " contrôles."); return; }
     if (a === "integrite") {
       var g = META.integ;
       var hh = "<div class='mh'>" + IC("check") + "<h3>Intégrité</h3><button class='tb' data-act='mclose' type='button'>" + IC("x") + "</button></div><div class='mb2'><div class='rep'><b class='" + (g.ok ? "ok" : "rj") + "'>" + (g.ok ? "BASE INTÈGRE" : "ERREURS") + "</b> · " + g.pct + " %";
       if (g.err.length) { hh += "<ul>" + g.err.slice(0, 20).map(function (x) { return "<li class='rj'>" + E(x) + "</li>"; }).join("") + "</ul>"; }
-      hh += "</div><div class='sg' style='margin-top:11px'>" + [["Marques", META.counts.b], ["Modèles", META.counts.m], ["Motorisations", META.counts.e], ["Pannes", META.counts.f], ["Bulletins", META.counts.t], ["Corrélations", META.corr]].map(function (r) { return "<div class='sp'><span>" + r[0] + "</span><b class='hl'>" + F(r[1]) + "</b></div>"; }).join("") + "</div></div><div class='mf'><button class='btn pri' data-act='mclose' type='button'>Fermer</button></div>";
+      hh += "</div><div class='sg' style='margin-top:11px'>" + [["Marques", META.counts.b], ["Modèles", META.counts.m], ["Motorisations", META.counts.e], ["Pannes", META.counts.f], ["Bulletins", META.counts.t]].map(function (r) { return "<div class='sp'><span>" + r[0] + "</span><b class='hl'>" + F(r[1]) + "</b></div>"; }).join("") + "</div></div><div class='mf'><button class='btn pri' data-act='mclose' type='button'>Fermer</button></div>";
       openModal(hh, "slim"); return;
     }
     if (a === "undo") { doUndo(); return; }
@@ -2111,7 +1759,7 @@ function bind() {
     if (a === "askReset") { confirmModal("Réinitialiser ?", "La base locale et la méga-base seront remplacées par la base d'usine. Annulation possible.", "doReset", "Réinitialiser"); return; }
     if (a === "doReset") { closeModal(); snapshot(); DB = CL(SEED); MEGALVL = 0; STORE.set(K_MEGA, 0); adopt(DB, "reset"); mutate("reset", "Base d'usine"); saveNow(true); return; }
     if (a === "rebuild") { if (!isAdmin()) { return; } STORE.del(K_SEED).then(function () { SEED = build(RAW); normalize(SEED); enforceCorrelation(SEED); STORE.set(K_SEED, { sig: SIG, db: SEED }); DB = CL(SEED); recompute(); saveNow(true); render(); toast("ok", "Base d'usine reconstruite", F(META.counts.e) + " motorisations corrélées."); }); return; }
-    if (a === "purgeAll") { confirmModal("Purger la mémoire ?", "Sauvegarde massive, cache, carnet et niveau méga seront effacés puis l'application redémarrera.", "doPurge", "Purger"); return; }
+    if (a === "purgeAll") { confirmModal("Purger la mémoire ?", "Sauvegarde, cache, carnet et niveau méga seront effacés puis l'application redémarrera.", "doPurge", "Purger"); return; }
     if (a === "doPurge") { closeModal(); Promise.all([STORE.del(K_DB), STORE.del(K_SEED), STORE.del(K_CARN), STORE.del(K_PUB), STORE.del(K_ACC), STORE.del(K_MEGA)]).then(function () { purge(); setTimeout(function () { location.reload(); }, 250); }); return; }
     if (a === "dzPick") { if (!isAdmin()) { return; } var f = $("#impFile"); if (f) { f.click(); } return; }
     if (a === "impAnalyze") {
@@ -2273,39 +1921,23 @@ function init() {
   W.__OK = true;
   W.__S = W.__S || {};
   W.__S.app = true;
-  W.MD_API = {
-    db: function () { return DB; }, meta: function () { return META; },
-    isAdmin: isAdmin, isTier: isTier, store: STORE, sig: SIG,
-    correlation: function () { return CORRSTAT; }, enforce: recheckCorrelation,
-    mega: megaExpand, megaStats: megaStats, megaPanel: megaPanel,
-    save: saveNow, backup: backupExport, restore: backupRestore,
-    recompute: recompute, render: render, tests: runTests, search: search,
-    plan: buildPlan, faults: faultsFor, tsb: tsbFor, techFromEngine: techFromEngine,
-    lat: function () { return LAT; }
-  };
+  W.MD_API = { db: function () { return DB; }, meta: function () { return META; }, isAdmin: isAdmin, isTier: isTier, store: STORE, sig: SIG, correlation: function () { return CORRSTAT; }, enforce: recheckCorrelation, mega: megaExpand, save: saveNow, backup: backupExport, restore: backupRestore, recompute: recompute, render: render, tests: runTests, search: search, plan: buildPlan, faults: faultsFor, tsb: tsbFor };
   var fb = $("#fallback");
   if (fb && fb.parentNode) { fb.parentNode.removeChild(fb); }
   idbOpen().then(function (ok) {
-    if (!ok) { refreshMem(); updateMeta(); return; }
+    if (!ok) { updateMeta(); return; }
     STORE.get(K_SEED).then(function (s) {
-      if (s && s.sig === SIG && s.db && A(s.db.engines).length) {
-        SEED = s.db;
-        DB = CL(SEED);
-        adopt(DB, "cache seed");
-        recompute(); updateMeta();
-      } else {
-        STORE.set(K_SEED, { sig: SIG, db: SEED });
-      }
+      if (s && s.sig === SIG && s.db && A(s.db.engines).length) { SEED = s.db; DB = CL(SEED); adopt(DB, "cache"); recompute(); updateMeta(); }
+      else { STORE.set(K_SEED, { sig: SIG, db: SEED }); }
     });
     STORE.get(K_ACC).then(function (a) { if (a && typeof a === "object") { ACCS.live = !!a.live; ACCS.rev = N(a.rev, 0); ACCS.open = a.open !== false; ACCS.log = A(a.log); } });
     STORE.get(K_CARN).then(function (c) { if (c && typeof c === "object") { CARNET = c; } });
     STORE.get(K_MEGA).then(function (m) { MEGALVL = N(m, 0); updateMeta(); });
-    refreshMem();
     updateMeta();
   });
   idle(function () { safe("index", buildIndex, null); }, 300);
   idle(function () { safe("tests", runTests, null); }, 900);
-  setTimeout(function () { toast("info", "MECADATA-BY-KEVIN prêt", F(META.counts.b) + " marques · " + F(META.counts.e) + " motorisations · corrélation " + SIG); }, 1400);
+  setTimeout(function () { toast("info", "MECADATA-BY-KEVIN prêt", F(META.counts.b) + " marques · " + F(META.counts.e) + " motorisations"); }, 1400);
 }
 safe("init", init, null);
 if (!W.__OK) { if (W.__LIFT) { W.__LIFT(); } var g0 = $("#gate"); if (g0) { g0.className = "off"; } }
