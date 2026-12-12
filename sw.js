@@ -1,6 +1,7 @@
-/* MECADATA-BY-KEVIN — service worker : réseau d'abord pour le code, cache en secours. */
+/* MECADATA-BY-KEVIN — service worker v2 : réseau d'abord pour le code,
+   cache en secours hors-ligne, purge des anciennes versions. */
 "use strict";
-var VERSION = "mbk-v1";
+var VERSION = "mbk-v2";
 var CORE = ["./", "./index.html", "./manifest.webmanifest", "./js/data.js", "./js/app.js", "./js/pwa.js", "./icons/icon.svg"];
 
 self.addEventListener("install", function (e) {
