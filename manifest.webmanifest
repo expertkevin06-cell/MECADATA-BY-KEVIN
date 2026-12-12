@@ -2,7 +2,7 @@
   "id": "/mecadata-by-kevin",
   "name": "MECADATA-BY-KEVIN",
   "short_name": "MECADATA",
-  "description": "Base technique automobile : motorisations réelles, pannes connues, rappels, TSB et plans d'entretien jusqu'à 200 000 km.",
+  "description": "Base technique automobile : motorisations réelles corrélées, pannes, rappels, TSB et plans d'entretien jusqu'à 200 000 km.",
   "lang": "fr-FR",
   "dir": "ltr",
   "start_url": "./index.html",
