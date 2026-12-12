@@ -1,7 +1,7 @@
-/* MECADATA-BY-KEVIN — service worker v6 : réseau d'abord pour le code,
+/* MECADATA-BY-KEVIN — service worker v7 : réseau d'abord pour le code,
    cache long pour le fond d'écran, purge des versions antérieures. */
 "use strict";
-var VERSION = "mbk-v6";
+var VERSION = "mbk-v7";
 var CORE = ["./", "./index.html", "./manifest.webmanifest", "./js/data.js", "./js/app.js", "./js/pwa.js", "./js/wall.js", "./icons/icon.svg"];
 var OPTIONAL = ["./assets/wallpaper.jpg", "./assets/wallpaper.png", "./assets/wallpaper.webp"];
 
