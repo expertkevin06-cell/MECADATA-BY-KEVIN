@@ -1,15 +1,12 @@
-/* MECADATA-BY-KEVIN — service worker v2 : réseau d'abord pour le code,
-   cache en secours hors-ligne, purge des anciennes versions. */
+/* MECADATA-BY-KEVIN — service worker v5 : réseau d'abord pour le code. */
 "use strict";
-var VERSION = "mbk-v2";
+var VERSION = "mbk-v5";
 var CORE = ["./", "./index.html", "./manifest.webmanifest", "./js/data.js", "./js/app.js", "./js/pwa.js", "./icons/icon.svg"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
     caches.open(VERSION).then(function (c) {
-      return Promise.all(CORE.map(function (u) {
-        return c.add(new Request(u, { cache: "reload" })).catch(function () {});
-      }));
+      return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () {}); }));
     }).then(function () { return self.skipWaiting(); })
   );
 });
@@ -71,6 +68,4 @@ self.addEventListener("fetch", function (e) {
   );
 });
 
-self.addEventListener("message", function (e) {
-  if (e.data === "skipWaiting") { self.skipWaiting(); }
-});
+self.addEventListener("message", function (e) { if (e.data === "skipWaiting") { self.skipWaiting(); } });
