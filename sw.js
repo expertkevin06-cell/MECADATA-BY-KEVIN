@@ -1,12 +1,17 @@
-/* MECADATA-BY-KEVIN — service worker v5 : réseau d'abord pour le code. */
+/* MECADATA-BY-KEVIN — service worker v6 : réseau d'abord pour le code,
+   cache long pour le fond d'écran, purge des versions antérieures. */
 "use strict";
-var VERSION = "mbk-v5";
-var CORE = ["./", "./index.html", "./manifest.webmanifest", "./js/data.js", "./js/app.js", "./js/pwa.js", "./icons/icon.svg"];
+var VERSION = "mbk-v6";
+var CORE = ["./", "./index.html", "./manifest.webmanifest", "./js/data.js", "./js/app.js", "./js/pwa.js", "./js/wall.js", "./icons/icon.svg"];
+var OPTIONAL = ["./assets/wallpaper.jpg", "./assets/wallpaper.png", "./assets/wallpaper.webp"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
     caches.open(VERSION).then(function (c) {
-      return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () {}); }));
+      return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () {}); }))
+        .then(function () {
+          return Promise.all(OPTIONAL.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () {}); }));
+        });
     }).then(function () { return self.skipWaiting(); })
   );
 });
