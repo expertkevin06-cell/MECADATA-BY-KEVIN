@@ -1,4 +1,4 @@
-/* MECADATA-BY-KEVIN — PWA : icônes, installation, service worker, fond photo. */
+/* MECADATA-BY-KEVIN — PWA : icônes, installation, service worker, canvas ECM. */
 "use strict";
 (function () {
   var D = document, W = window;
@@ -8,11 +8,11 @@
 
   function idle(f, ms) { if (W.requestIdleCallback) { requestIdleCallback(function () { f(); }, { timeout: ms || 2000 }); } else { setTimeout(f, ms || 400); } }
 
-  function loadWall() {
-    if (D.getElementById("mbkwall")) { return; }
+  function loadECM() {
+    if (D.getElementById("mbkecm")) { return; }
     var s = D.createElement("script");
-    s.id = "mbkwall";
-    s.src = "js/wall.js?v=6";
+    s.id = "mbkecm";
+    s.src = "js/wall.js?v=7";
     s.async = false;
     s.onerror = function () { try { W.__ERR.push({ m: "Chargement impossible : js/wall.js", s: "wall.js", l: 0, c: 0 }); } catch (e) {} };
     D.body.appendChild(s);
@@ -85,7 +85,7 @@
 
   function boot() {
     standalone(); installBtn(); status();
-    loadWall();
+    loadECM();
     idle(icons, 1500);
     idle(sw, 2000);
     setTimeout(status, 2200);
