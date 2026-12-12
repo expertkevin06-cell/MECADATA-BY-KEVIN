@@ -1,20 +1,10 @@
-/* MECADATA-BY-KEVIN — base technique v4 : AFFECTATION STRICTE PAR MODÈLE.
-   CORRECTIF v4 : helper tableau A() déclaré (ReferenceError corrigé).
-   Format modèle : nom^an0^an1^segment^phase^énergies[^familles autorisées]
-   énergies : e essence · d diesel · h hybride · p rechargeable · b électrique · g GPL
-   Règles de génération (toutes obligatoires) :
-     1. famille autorisée pour la marque (liste explicite, jamais "*")
-     2. énergie de la famille ∈ énergies déclarées du modèle
-     3. famille ∈ familles autorisées du modèle (si précisées)
-     4. segment compatible
-     5. intersection NON VIDE des années famille × années modèle
-     6. alias par marque → code et appellation commerciale réels (HDi / TDCi…)
-   Auto-contrôle final : suppression de toute motorisation non conforme,
-   re-périmétrage des pannes et TSB par énergie, registre MD_RAW.allow. */
+/* MECADATA-BY-KEVIN — base technique v5.
+   Chaque modèle déclare ses énergies réelles et, si besoin, ses familles
+   autorisées. Génération stricte : marque + énergie + famille + segment +
+   intersection des années. Alias commerciaux par marque (HDi / TDCi…). */
 "use strict";
 (function () {
   var SEGS = ["Citadine", "Micro", "Compacte", "SUV urbain", "SUV compact", "Berline", "Break", "Ludospace", "Utilitaire", "Coupé", "Roadster", "Sportive", "Monospace", "Pick-up"];
-
   function A(v) { return Array.isArray(v) ? v : []; }
   function nk(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
   function slug(s) { var k = nk(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); return k || "x"; }
@@ -80,7 +70,7 @@
     bmw:"Série 1 E87^2006^2011^2^1^e,d|Série 1 F20^2011^2019^2^2^e,d|Série 1 F40^2019^2027^2^3^e,d|Série 2 F22^2014^2021^9^1^e,d|Série 3 E90^2006^2012^5^5^e,d|Série 3 F30^2012^2019^5^6^e,d,p|Série 3 G20^2018^2027^5^7^e,d,h,p^B38,B48,B58,B47,B48P|Série 4 G22^2020^2027^9^2^e,d,h|Série 5 E60^2006^2010^5^5^e,d|Série 5 F10^2010^2017^5^6^e,d|Série 5 G30^2017^2023^5^7^e,d,p|Série 5 G60^2023^2027^5^8^e,d,h,p,b|Série 7 G70^2022^2027^5^7^e,d,h,p,b|X1 E84^2009^2015^3^1^e,d|X1 F48^2015^2022^3^2^e,d,p|X1 U11^2022^2027^3^3^e,d,h,p,b|X3 F25^2010^2017^4^2^e,d|X3 G01^2017^2024^4^3^e,d,p|X3 G45^2024^2027^4^4^e,d,h,p|X5 E70^2006^2013^4^2^e,d|X5 G05^2018^2027^4^4^e,d,p|X6 G06^2019^2027^4^3^e,d,h|X7^2019^2027^4^2^e,d,h|Z4 G29^2018^2027^10^3^e|i3^2013^2022^0^1^b^GEN5|i4^2021^2027^5^1^b^GEN5|iX^2021^2027^4^1^b^GEN5|iX1^2022^2027^3^1^b^GEN5|M2^2016^2027^9^2^e^S58|M3 G80^2021^2027^5^6^e^S58|M4 G82^2021^2027^9^3^e^S58|M5 F90^2017^2024^5^6^e",
     mini:"Cooper R56^2006^2014^0^2^e,d|Cooper F56^2014^2024^0^3^e,d|Cooper J01^2024^2027^0^4^b^GEN5|Countryman R60^2010^2017^3^1^e,d|Countryman F60^2017^2024^3^2^e,d,p|Countryman U25^2024^2027^4^3^e,b|Clubman F54^2015^2024^6^1^e,d|Aceman^2024^2027^3^1^b^GEN5",
     mercedes:"Classe A W176^2012^2018^2^3^e,d|Classe A W177^2018^2027^2^4^e,d,p^M282,M260,M254,OM654,M254P|Classe B W246^2011^2019^12^2^e,d|Classe C W204^2007^2014^5^3^e,d|Classe C W205^2014^2021^5^4^e,d,p|Classe C W206^2021^2027^5^5^e,d,h,p^M254,M254P,OM654|Classe E W212^2009^2016^5^3^e,d|Classe E W213^2016^2023^5^4^e,d,p|Classe E W214^2023^2027^5^6^e,d,h,p^M254,M254P,M256,OM654|Classe S W222^2013^2020^5^4^e,d,p|Classe S W223^2020^2027^5^5^e,d,h,p|CLA C117^2013^2019^5^1^e,d|CLA C118^2019^2027^5^2^e,d,p|GLA X156^2013^2020^3^1^e,d|GLA H247^2020^2027^3^2^e,d,p|GLB^2019^2027^4^1^e,d|GLC X253^2015^2022^4^2^e,d,p|GLC X254^2022^2027^4^3^e,d,h,p|GLE V167^2018^2027^4^2^e,d,p|GLS X167^2019^2027^4^3^e,d,h|Classe G^2006^2027^4^2^e,d|EQA^2021^2027^3^1^b^EM0055|EQB^2021^2027^4^1^b^EM0055|EQC^2019^2025^4^1^b^EM0055|EQE^2022^2027^5^1^b^EM0055|EQS^2021^2027^5^1^b^EM0055|Citan^2012^2027^7^1^e,d,b|Vito W447^2014^2027^8^3^d,b|Sprinter^2006^2027^8^2^d,b|AMG GT^2014^2027^11^2^e^M139",
-    smart:"fortwo II^2007^2014^1^2^e,b|fortwo III^2014^2024^1^3^e,b|forfour II^2014^2021^1^1^e,b|#1^2022^2027^3^1^b^SMARTE|#3^2023^2027^4^1^b^SMARTE|#5^2024^2027^4^1^b^SMARTE",
+    smart:"fortwo II^2007^2014^1^2^e,b|fortwo III^2014^2024^1^3^e,b|forfour II^2014^2021^1^1^e,b|smart 1^2022^2027^3^1^b^SMARTE|smart 3^2023^2027^4^1^b^SMARTE|smart 5^2024^2027^4^1^b^SMARTE",
     opel:"Corsa D^2006^2014^0^3^e,d|Corsa E^2014^2019^0^4^e,d|Corsa F^2019^2027^0^6^e,b^EB2,ZKX|Astra H^2006^2010^2^5^e,d|Astra J^2009^2015^2^6^e,d|Astra K^2015^2021^2^7^e,d|Astra L^2021^2027^2^8^e,d,h,p^EB2G3,DV5,EP6P|Insignia A^2008^2017^5^1^e,d|Insignia B^2017^2022^5^2^e,d|Mokka A^2012^2019^3^1^e,d|Mokka B^2020^2027^3^2^e,b^EB2,ZKX|Crossland^2017^2024^3^1^e,d|Grandland^2017^2027^4^1^e,d,h,p^EB2G3,DV5,EP6P|Zafira C^2011^2019^12^3^e,d|Combo E^2018^2027^7^5^e,d,b|Vivaro C^2019^2027^8^3^d,b|Movano^2010^2027^8^2^d|Adam^2012^2019^1^1^e",
     porsche:"Macan I^2014^2024^4^1^e,d^EA888,EA825|Macan Electric^2024^2027^4^2^b^J1|911 997^2006^2012^11^6^e^9A2|911 991^2011^2019^11^7^e^9A2|911 992^2019^2027^11^8^e,h^9A2,MA2|718 Cayman^2016^2027^9^2^e^9A2,MA2|718 Boxster^2016^2027^10^2^e^9A2,MA2|Taycan^2019^2027^5^1^b^J1|Cayenne II^2010^2017^4^2^e,d,p|Cayenne III^2017^2027^4^3^e,d,p^EA888,EA825,EA825P|Panamera II^2016^2027^5^2^e,p^EA825,EA825P",
     volvo:"XC40^2017^2027^4^1^e,d,h,p,b|EX30^2023^2027^3^1^b^EVV|EX40^2024^2027^4^1^b^EVV|XC60 I^2008^2017^4^1^e,d|XC60 II^2017^2027^4^2^e,d,p^B4204T,D4204T,B4204TP|XC90 II^2015^2027^4^2^e,d,p|EX90^2024^2027^4^1^b^EVV|V40^2012^2019^2^1^e,d|V60 II^2018^2027^6^2^e,d,p|V90^2016^2027^6^2^e,d,p|S60 III^2019^2027^5^3^e,d,p|S90^2016^2027^5^2^e,d,p",
@@ -113,7 +103,7 @@
     lexus:"CT 200h^2011^2022^2^1^h^ZR|IS III^2013^2024^5^3^e,h|UX^2018^2027^3^1^h,b^ZR2,E4TN|NX I^2014^2021^4^1^h^A25A|NX II^2021^2027^4^2^h,p^A25A,A25AP|RZ^2023^2027^4^1^b^E4TN|RX IV^2015^2022^4^4^h^A25A|RX V^2022^2027^4^5^h,p^A25A,A25AP,T24A|LBX^2023^2027^3^1^h^M15A|ES VII^2018^2027^5^7^h^A25A",
     nissan:"Micra IV^2010^2017^0^4^e,d|Micra V^2017^2022^0^5^e,d|Note II^2013^2020^12^2^e,h|Juke I^2010^2019^3^1^e,d|Juke II^2019^2027^3^2^e,h^HR13,H4M|Qashqai J10^2006^2013^4^1^e,d|Qashqai J11^2013^2021^4^2^e,d^HR13,K9K|Qashqai J12^2021^2027^4^3^e,h^HR13,KR15|X-Trail T32^2013^2022^4^3^e,d|X-Trail T33^2022^2027^4^4^e,h^KR15|Leaf I^2010^2017^2^1^b^EM57|Leaf II^2017^2026^2^2^b^EM57|Ariya^2022^2027^4^1^b^CMFEV|Navara NP300^2015^2027^13^3^d^YS23|Pulsar^2014^2018^2^1^e|370Z^2009^2020^9^4^e|GT-R R35^2008^2024^11^5^e^VR38",
     infiniti:"Q50^2013^2024^5^1^e,d,h^KR20,VR30|Q30^2015^2019^2^1^e,d|QX30^2016^2019^3^1^e,d|QX50^2018^2027^4^2^e^KR20|QX60^2021^2027^4^2^e^VR30|QX70^2013^2017^4^2^e",
-    honda:"Jazz III^2015^2020^0^2^e,h|Jazz IV^2020^2027^0^4^h^LEB|Civic VIII^2006^2011^2^8^e,d|Civic IX^2012^2017^2^9^e,d|Civic X^2017^2022^2^10^e,d^L15B|Civic XI^2022^2027^2^11^h^LFB|HR-V II^2015^2021^3^2^e,h|HR-V III^2021^2027^3^3^h^LEB|CR-V IV^2012^2018^4^4^e,d|CR-V V^2018^2023^4^5^e,h,p^L15B,LFB|CR-V VI^2023^2027^4^6^h,p^LFB|ZR-V^2023^2027^4^1^h^LFB|e:Ny1^2023^2027^3^1^b|Type R FK8^2017^2022^11^1^e^K20C|Type R FL5^2023^2027^11^1^e^K20C|NSX II^2016^2022^11^1^h",
+    honda:"Jazz III^2015^2020^0^2^e,h|Jazz IV^2020^2027^0^4^h^LEB|Civic VIII^2006^2011^2^8^e,d|Civic IX^2012^2017^2^9^e,d|Civic X^2017^2022^2^10^e,d^L15B|Civic XI^2022^2027^2^11^h^LFB|HR-V II^2015^2021^3^2^e,h|HR-V III^2021^2027^3^3^h^LEB|CR-V IV^2012^2018^4^4^e,d|CR-V V^2018^2023^4^5^e,h,p^L15B,LFB|CR-V VI^2023^2027^4^6^h,p^LFB|ZR-V^2023^2027^4^1^h^LFB|e-Ny1^2023^2027^3^1^b|Type R FK8^2017^2022^11^1^e^K20C|Type R FL5^2023^2027^11^1^e^K20C|NSX II^2016^2022^11^1^h",
     acura:"Integra^2023^2027^2^5^e^L15B|TLX^2021^2027^5^2^e^K20C|MDX^2021^2027^4^4^e|RDX^2019^2027^4^3^e^K20C|ZDX^2024^2027^4^1^b^ULT",
     mazda:"Mazda2 III^2014^2027^0^3^e,h^PE,M15A|Mazda3 III^2013^2019^2^3^e,d^PE,SH|Mazda3 IV^2019^2027^2^4^e,h^PE,SKX|CX-3^2015^2024^3^1^e,d^PE,SH|CX-30^2019^2027^3^1^e,h^PE,SKX|CX-5 I^2012^2017^4^1^e,d^PE,SH|CX-5 II^2017^2027^4^2^e,d,h^PE,SKX,SH|CX-60^2022^2027^4^1^d,p^SKD33,PYPHEV|CX-80^2024^2027^4^1^d,p^SKD33,PYPHEV|MX-5 ND^2015^2027^10^4^e^PE|MX-30^2020^2027^3^1^b,e|Mazda6 III^2012^2024^5^3^e,d^PE,PY,SH",
     suzuki:"Swift III^2006^2010^0^3^e|Swift IV^2010^2017^0^4^e|Swift V^2017^2027^0^5^e,h^K12C,K14C,K14D|Ignis^2016^2027^1^2^e,h^K12C|SX4^2006^2014^3^1^e,d|Vitara II^2015^2027^3^2^e,h^K14C,K14D,K15C|S-Cross I^2013^2021^4^1^e,d,h|S-Cross II^2021^2027^4^2^e,h^K14D,K15C|Jimny III^2006^2018^3^3^e|Jimny IV^2018^2027^3^4^e^K15C|Swace^2020^2027^6^1^h^ZR|Across^2020^2027^4^1^p^A25AP|Baleno^2015^2027^0^2^e,h^K12C",
@@ -125,7 +115,7 @@
     kia:"Picanto II^2011^2017^1^2^e|Picanto III^2017^2027^1^3^e^G4LA,G3LC|Rio III^2011^2017^0^3^e,d|Rio IV^2017^2027^0^4^e,h^G4LA,G4LF|Ceed II^2012^2018^2^2^e,d|Ceed III^2018^2027^2^3^e,d,h,p^G4LD,G4FP,G4LF,D4FB|XCeed^2019^2027^3^1^e,h,p^G4FP,G4LF|Stonic^2017^2027^3^1^e,h^G3LC,G4LF|Sportage III^2010^2016^4^3^e,d|Sportage IV^2016^2021^4^4^e,d^G4FP,D4FB,D4HB|Sportage V^2021^2027^4^5^e,d,h,p^G4FP,G4FT,G4FTP,D4HB|Sorento III^2015^2020^4^3^d^D4HB|Sorento IV^2020^2027^4^4^d,h,p^D4HB,G4FT,G4FTP|Niro I^2016^2022^4^1^h,p,b^G4LE,EVK|Niro II^2022^2027^4^2^h,p,b^G4FT,G4FTP,EVK|EV6^2021^2027^5^1^b^EGMP|EV9^2023^2027^4^1^b^EGMP|EV3^2024^2027^3^1^b^EGMP|EV4^2024^2027^2^1^b^EGMP|Venga^2009^2019^12^1^e,d",
     genesis:"GV60^2022^2027^4^1^b^EGMP|GV70^2021^2027^4^1^e,d,b^G4FP,D4HB,EGMP|GV80^2020^2027^4^1^e,d^G4FP,D4HB|G70^2021^2027^5^1^e^G4FP|G80^2020^2027^5^1^e,b^G4FP,EGMP|G90^2022^2027^5^1^e^G4FP",
     kgm:"Torres^2022^2027^4^1^e,b^G15T|Korando IV^2019^2027^4^4^e,d^G15T,D22DT|Rexton II^2017^2027^4^2^d^D22DT|Musso^2018^2027^13^1^d^D22DT|Tivoli^2015^2027^3^1^e,d^G15T",
-    mg:"MG3 II^2011^2024^0^2^e|MG3 III Hybrid+^2024^2027^0^3^h^MGHEV|ZS^2017^2027^3^1^e,b^SQRF4J16,EMG|ZS EV^2019^2027^3^1^b^EMG|HS^2020^2027^4^1^e,p^SQRF4J16,GWMPHEV|MG4^2022^2027^2^1^b^EMG|MG5 EV^2020^2027^6^1^b^EMG|Cyberster^2024^2027^10^1^b^EMG|MGS5 EV^2025^2027^4^1^b^EMG|Marvel R^2021^2027^4^1^b^EMG",
+    mg:"MG3 II^2011^2024^0^2^e|MG3 Hybrid+^2024^2027^0^3^h^MGHEV|ZS^2017^2027^3^1^e,b^SQRF4J16,EMG|ZS EV^2019^2027^3^1^b^EMG|HS^2020^2027^4^1^e,p^SQRF4J16,GWMPHEV|MG4^2022^2027^2^1^b^EMG|MG5 EV^2020^2027^6^1^b^EMG|Cyberster^2024^2027^10^1^b^EMG|MGS5 EV^2025^2027^4^1^b^EMG|Marvel R^2021^2027^4^1^b^EMG",
     byd:"Atto 3^2022^2027^4^1^b^EBY|Dolphin^2023^2027^0^1^b^EBY|Seal^2023^2027^5^1^b^EBY|Seal U^2024^2027^4^1^p,b^DMI,EBY|Han^2023^2027^5^1^p,b^DMI,EBY|Tang^2023^2027^4^1^p,b^DMI,EBY|Seal 5 DM-i^2025^2027^5^1^p^DMI|Sealion 7^2024^2027^4^1^b^EBY|Song Plus^2021^2027^4^2^p,b^DMI,EBY",
     chery:"Tiggo 4^2023^2027^3^1^e^SQRF4J16|Tiggo 7^2023^2027^4^1^e,p^SQRF4J16,GWMPHEV|Tiggo 8^2023^2027^4^1^e,p^SQRF4J20,GWMPHEV|Arrizo 8^2023^2027^5^1^e,p^SQRF4J20,GWMPHEV|Omoda 5^2022^2027^3^2^e,b^SQRF4J16,EBY",
     geely:"EX5^2025^2027^4^1^b^SEAE|Coolray^2019^2027^3^1^e^GW4B15|Atlas^2020^2027^4^1^e^GW4C20|Preface^2021^2027^5^1^e^GW4B15|Starray^2024^2027^4^1^e,p^GW4B15,GWMPHEV",
@@ -148,7 +138,7 @@
     proton:"Saga^2006^2027^5^4^e^PROT13|Persona^2007^2027^5^3^e^PROT13|X50^2020^2027^3^1^e^PROT15|X70^2018^2027^4^2^e^PROT15|e.MAS 7^2024^2027^4^1^b^PROTE"
   };
 
-  /* canon|carburant|cyl|libellé|ch:Nm,…|boîte|an0|an1|marques|segments|alias(marque:CODE:Libellé;…) */
+  /* canon|carburant|cyl|libellé|ch:Nm,…|boîte|an0|an1|marques|segments|alias */
   var FAM = [
     "EB2|e|1199|1.2 PureTech|82:118,110:205,130:230|BVM6|2012|2023|peugeot;citroen;ds|0;1;2;3|",
     "EB2G3|h|1199|1.2 Hybrid 48V|100:205,136:230,145:230|e-DCS6|2023|2027|peugeot;citroen;ds;opel;fiat;lancia;jeep;alfa|0;2;3;4;5|opel:F130:1.2 Hybrid;fiat:F130:1.2 Hybrid;lancia:F130:1.2 Hybrid;jeep:F130:1.2 Hybrid;alfa:F130:1.2 Hybrid",
@@ -347,7 +337,7 @@
     "DAIH13|e|1329|1.3 Daihatsu|94:121|CVT|2006|2027|daihatsu|0;3|"
   ];
 
-  /* Pannes : titre|familles|modèles|phases|sev|freq|an0|an1|km0|km1|sympt|cause|action|€0|€1|statut|dom|ORIGINE|CONSÉQUENCES|REMISE */
+  /* titre|familles|modèles|phases|sev|freq|an0|an1|km0|km1|sympt|cause|action|€0|€1|statut|dom|ORIGINE|CONSÉQUENCES|REMISE */
   var FT = [
     "Courroie humide PureTech désagrégée|EB2;EB2G3|208;308;3008;2008;C3;C4;Corsa;Astra|1;2;3|critique|élevée|2012|2023|40000|120000|Voyant pression huile;Crépine colmatée;Casse moteur|Courroie immergée dégradée par une huile non conforme, débris colmatant la crépine.|Remplacer courroie dernière référence, déposer carter, nettoyer crépine et circuit, huile 0W-20 spec exclusive.|450|1100|Rappel + extension 10 ans|Distribution|Courroie en bain d'huile : additifs lessivés si huile hors spécification ou vidanges espacées.|Perte de pression d'huile, casse moteur complète, immobilisation.|Kit courroie + galets, dépose carter, nettoyage crépine et circuit, huile 0W-20 PSA B71 2010 exclusivement, contrôle pompe à huile.",
     "Chaîne AAC 1.5 BlueHDi allongée|DV5|308;3008;5008;508;2008;C4;C5;Corsa;Astra|2;3|critique|moyenne|2014|2022|50000|150000|Cliquetis à froid;Casse chaîne;Calage distribution|Chaîne AAC 7 mm sous-dimensionnée, guides et tendeurs usés.|Kit chaîne 8 mm renforcé, pignons, carter modifié, contrôle calage.|1200|2300|Rappel constructeur|Distribution|Chaîne 7 mm insuffisante pour les couples diesel et régénérations FAP répétées.|Rupture de chaîne, destruction culasse et soupapes.|Kit chaîne 8 mm renforcé, pignons et tendeurs, contrôle calage et pompe à vide, huile 0W-30 spec.",
@@ -493,7 +483,7 @@
     ["Pompe à chaleur", 480], ["Câble T2", 60], ["Suspension pneumatique", 620], ["poussoirs", 1900]
   ];
 
-  /* ── modèles : énergies + familles autorisées ── */
+  /* ── modèles ── */
   var models = [], md = {}, MFUEL = {}, MFAMS = {};
   BR.forEach(function (b) {
     var bid = b[0];
@@ -521,7 +511,7 @@
     });
   });
 
-  /* ── catalogue familles + alias par marque ── */
+  /* ── familles + alias ── */
   var fams = [], ALLOW = {}, FAMFUEL = {};
   FAM.forEach(function (row) {
     var f = row.split("|");
@@ -624,7 +614,7 @@
     }
   });
 
-  /* ── pannes / TSB : re-périmétrage par énergie ── */
+  /* ── pannes / TSB re-périmétrés par énergie ── */
   function faultFuels(list) {
     var set = {}, any = false;
     A(list).forEach(function (c) {
